@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react';
 import { AdminPanel } from './features/admin/AdminPanel';
 import { PinLogin } from './features/admin/PinLogin';
 import { useAdminSession } from './features/admin/useAdminSession';
+import { HeightSlider } from './features/home/HeightSlider';
 import { HomeScreen } from './features/home/HomeScreen';
 import { MeetingDirections } from './features/home/MeetingDirections';
 import { useHealth } from './hooks/useHealth';
@@ -55,17 +56,25 @@ export function App() {
 
   switch (view.kind) {
     case 'home':
-      return (
-        <HomeScreen
-          refreshNonce={cacheNonce}
-          health={health.level}
-          onOpenMeeting={(entry) => setView({ kind: 'meeting', entry })}
-          onOpenSettings={openSettings}
-        />
-      );
-
     case 'meeting':
-      return <MeetingDirections entry={view.entry} onBack={goHome} />;
+      // The height slider stays docked on the right of every visitor screen.
+      return (
+        <main className="visitor">
+          <div className="visitor-main">
+            {view.kind === 'home' ? (
+              <HomeScreen
+                refreshNonce={cacheNonce}
+                health={health.level}
+                onOpenMeeting={(entry) => setView({ kind: 'meeting', entry })}
+                onOpenSettings={openSettings}
+              />
+            ) : (
+              <MeetingDirections entry={view.entry} onBack={goHome} />
+            )}
+          </div>
+          <HeightSlider />
+        </main>
+      );
 
     case 'login':
       return (

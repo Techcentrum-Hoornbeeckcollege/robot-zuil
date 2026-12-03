@@ -102,9 +102,9 @@ public static class DeviceCatalogue
     public static readonly DeviceCapability PistonPosition = new()
     {
         Key = "pistonPosition",
-        Label = "Zuiger",
+        Label = "Hoogte",
         Command = DeviceCommand.SetPosition,
-        Hint = "Zet de zuiger op een positie tussen 0 (in) en 100 (helemaal uit).",
+        Hint = "Zet de hoogte (zuiger) tussen 0 (helemaal in) en 100 (helemaal uit).",
         AllowedFromKiosk = true,
         Parameters =
         [

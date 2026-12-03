@@ -4,7 +4,7 @@ A wayfinding kiosk for the Techcentrum Amersfoort. The greeting screen shows a
 big clock, a welcome, and today's meetings across six Outlook room calendars in
 big tappable rows. A visitor taps their meeting and sees which room it is in and
 how to walk there, while an ESP32 lights the matching indicator on the column.
-A slider on the same screen moves the piston in the column (0–100 %).
+A narrow **Hoogte** slider on the right edge of every visitor screen moves the piston in the column (0–100 %).
 
 Meeting subjects are hidden by default and the server is what hides them — see
 [docs/privacy.md](docs/privacy.md). Everything is in Dutch.

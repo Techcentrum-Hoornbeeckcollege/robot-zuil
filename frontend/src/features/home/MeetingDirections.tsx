@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, Clock3, Footprints, MapPin } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { api } from '../../api/client';
 import type { AgendaEntry, RoomSummary } from '../../api/types';
 
@@ -10,10 +10,7 @@ interface Props {
   onBack: () => void;
 }
 
-/**
- * Where to go for one meeting: room, floor, time and the walking route, in big
- * type. Opening it also lights the room's indicator on the column.
- */
+/** Room, time and route for one meeting. Also lights the room's indicator. */
 export function MeetingDirections({ entry, onBack }: Props) {
   const [room, setRoom] = useState<RoomSummary | null>(null);
 
@@ -24,7 +21,6 @@ export function MeetingDirections({ entry, onBack }: Props) {
       .then((rooms) => setRoom(rooms.find((candidate) => candidate.id === entry.roomId) ?? null))
       .catch(() => setRoom(null));
 
-    // Lights the indicator; the answer itself is not needed here.
     void api.roomSchedule(entry.roomId).catch(() => undefined);
 
     return () => {
@@ -34,38 +30,24 @@ export function MeetingDirections({ entry, onBack }: Props) {
   }, [entry.roomId]);
 
   return (
-    <main className="directions">
-      <button type="button" className="back-button" onClick={onBack}>
+    <div className="screen">
+      <button type="button" className="back" onClick={onBack}>
         <ArrowLeft /> Terug
       </button>
 
-      <p className="directions-kicker">Je afspraak is in</p>
-      <h1 className="directions-room">{entry.roomDisplayName}</h1>
+      <p className="dir-kicker">Je afspraak is in</p>
+      <h1 className="dir-room">{entry.roomDisplayName}</h1>
+      <p className="dir-meta">
+        {entry.floor} · {TIME.format(new Date(entry.start))} – {TIME.format(new Date(entry.end))}
+        {entry.subject ? ` · ${entry.subject}` : ''}
+      </p>
 
-      <div className="directions-facts">
-        <span className="directions-fact">
-          <Clock3 /> {TIME.format(new Date(entry.start))} – {TIME.format(new Date(entry.end))}
-        </span>
-        {entry.floor && (
-          <span className="directions-fact">
-            <MapPin /> {entry.floor}
-          </span>
-        )}
-        {entry.subject && <span className="directions-fact">{entry.subject}</span>}
+      <div className="dir-route">
+        <h2>Route</h2>
+        <p>{room?.directions || 'Vraag bij de receptie de weg naar deze ruimte.'}</p>
       </div>
 
-      <section className="directions-route">
-        <h2>
-          <Footprints /> Zo loop je er naartoe
-        </h2>
-        <p>{room?.directions || 'Vraag bij de receptie de weg naar deze ruimte.'}</p>
-      </section>
-
-      <p className="directions-hint">De lampjes op de zuil wijzen je de weg.</p>
-
-      <button type="button" className="big-button" onClick={onBack}>
-        Klaar
-      </button>
-    </main>
+      <p className="dir-hint">De lampjes op de zuil wijzen je de weg.</p>
+    </div>
   );
 }
