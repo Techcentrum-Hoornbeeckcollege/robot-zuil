@@ -7,6 +7,7 @@ using Zuil.Core.Models;
 using Zuil.Core.Settings;
 using Zuil.Graph;
 using Zuil.Host.Admin;
+using Zuil.Host.Device;
 using Zuil.Host.Hubs;
 using Zuil.Host.Workers;
 
@@ -99,9 +100,12 @@ public static class AdminEndpoints
             // Verify the password even when the username is wrong, so the two
             // failures cost the same and the endpoint does not become a way to
             // enumerate usernames.
+            // The kiosk logs in with a PIN only; the username is optional and,
+            // when sent, must still match.
             var usernameMatches = credential is not null
-                && string.Equals(
-                    request.Username?.Trim(), credential.Username, StringComparison.OrdinalIgnoreCase);
+                && (string.IsNullOrWhiteSpace(request.Username)
+                    || string.Equals(
+                        request.Username.Trim(), credential.Username, StringComparison.OrdinalIgnoreCase));
             var passwordMatches = credential is not null
                 && PasswordHasher.Verify(request.Password ?? "", credential.PasswordHash);
 
@@ -119,7 +123,7 @@ public static class AdminEndpoints
 
                 // One message for both, so it says nothing about which was wrong.
                 return Results.Json(
-                    new AdminErrorResponse("Onjuiste gebruikersnaam of wachtwoord."),
+                    new AdminErrorResponse("Onjuiste pincode."),
                     statusCode: StatusCodes.Status401Unauthorized);
             }
 
@@ -283,10 +287,13 @@ public static class AdminEndpoints
                 await Task.Delay(TimeSpan.FromMilliseconds(250), ct);
 
                 return Results.BadRequest(new AdminValidationResponse(
-                    [new AdminFieldError("currentPassword", "Huidig wachtwoord klopt niet.")]));
+                    [new AdminFieldError("currentPassword", "Huidige pincode klopt niet.")]));
             }
 
-            var username = (request.Username ?? "").Trim();
+            // The username is kept unless one is sent: the kiosk only asks for a PIN.
+            var username = string.IsNullOrWhiteSpace(request.Username)
+                ? current.Username
+                : request.Username.Trim();
             var errors = new List<AdminFieldError>();
 
             if (username.Length < 3)
@@ -295,16 +302,17 @@ public static class AdminEndpoints
                     "username", "Gebruikersnaam moet minstens 3 tekens zijn."));
             }
 
-            if ((request.NewPassword ?? "").Length < 8)
+            if (!AdminCredential.IsValidPin(request.NewPassword))
             {
                 errors.Add(new AdminFieldError(
-                    "newPassword", "Wachtwoord moet minstens 8 tekens zijn."));
+                    "newPassword",
+                    $"Pincode moet {AdminCredential.MinPinLength} tot {AdminCredential.MaxPinLength} cijfers zijn."));
             }
             else if (string.Equals(
                 request.NewPassword, AdminCredential.DefaultPassword, StringComparison.Ordinal))
             {
                 errors.Add(new AdminFieldError(
-                    "newPassword", "Kies iets anders dan het standaardwachtwoord."));
+                    "newPassword", "Kies een andere pincode dan de standaard (1234)."));
             }
 
             if (errors.Count > 0)
@@ -470,6 +478,16 @@ public static class AdminEndpoints
                     (int)reply.RoundTrip.TotalMilliseconds,
                     reply.Attempts));
         });
+
+        // Tries every bus, every address, and a software test with the wires both
+        // ways round. Adopts whatever answers PING. See I2cScanner.
+        admin.MapPost("/device/scan", async (
+            I2cConnectionService connection,
+            CancellationToken ct) =>
+            Results.Ok(await connection.ScanAsync(allowSoftwareProbe: true, ct)));
+
+        admin.MapGet("/device/scan", (I2cConnectionService connection) =>
+            connection.LastReport is { } report ? Results.Ok(report) : Results.NoContent());
 
         admin.MapPost("/sync/now", (CalendarSyncWorker worker) =>
         {

@@ -24,6 +24,9 @@ public enum DeviceCommand : byte
     ShowDirection = 0x02,
     Clear = 0x03,
     ReadEvent = 0x04,
+
+    /// <summary>Move the piston to a position, payload one byte 0..100 (%).</summary>
+    SetPosition = 0x05,
 }
 
 /// <summary>Response and event codes the firmware may send back.</summary>

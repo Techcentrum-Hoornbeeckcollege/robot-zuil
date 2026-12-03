@@ -40,6 +40,26 @@ public static class DeviceBridgeExtensions
     }
 
     /// <summary>Returns the column to its idle/attract state.</summary>
+    /// <summary>Moves the piston; position is clamped to 0..100 first.</summary>
+    public static Task<DeviceReply?> SetPistonAsync(
+        this IDeviceBridge bridge,
+        int position,
+        CancellationToken ct)
+    {
+        var clamped = Math.Clamp(position, 0, 100);
+
+        if (!DeviceCatalogue.PistonPosition.TryBuild(
+                new Dictionary<string, long>(StringComparer.Ordinal) { ["position"] = clamped },
+                out var instruction,
+                out var errors))
+        {
+            throw new InvalidOperationException(
+                $"position {clamped} is not valid: {errors[0].Message}");
+        }
+
+        return bridge.SendAsync(instruction, ct);
+    }
+
     public static async Task ClearAsync(this IDeviceBridge bridge, CancellationToken ct) =>
         await bridge.SendAsync(DeviceCatalogue.Clear.Build(), ct);
 

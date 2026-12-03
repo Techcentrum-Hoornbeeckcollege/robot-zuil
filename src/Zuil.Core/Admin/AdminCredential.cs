@@ -20,8 +20,16 @@ public sealed record AdminCredential(string Username, string PasswordHash, bool 
     public const string DefaultUsername = "admin";
 
     /// <summary>
-    /// The shipped password. Weak on purpose so a fresh install is reachable,
-    /// and the reason the panel warns until it is changed.
+    /// The shipped PIN. Weak on purpose so a fresh install is reachable, and the
+    /// reason the panel warns until it is changed. The kiosk logs in with a PIN
+    /// on a numeric keypad; it is stored and checked exactly like a password.
     /// </summary>
-    public const string DefaultPassword = "password";
+    public const string DefaultPassword = "1234";
+
+    public const int MinPinLength = 4;
+    public const int MaxPinLength = 8;
+
+    /// <summary>Digits only, 4–8 long.</summary>
+    public static bool IsValidPin(string? pin) =>
+        pin is { Length: >= MinPinLength and <= MaxPinLength } && pin.All(char.IsAsciiDigit);
 }

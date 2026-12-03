@@ -21,7 +21,7 @@ namespace Zuil.Device;
 /// If this proves flaky on the bench, swap in a UART implementation of
 /// IDeviceBridge; nothing above this layer knows which transport is in use.
 /// </summary>
-public sealed class Esp32I2cBridge : IDeviceBridge, IDisposable
+public sealed class Esp32I2cBridge : IDeviceBridge, II2cConnection, IDisposable
 {
     // The bus, the address and the attention pin as they were at startup.
     // Re-opening an I2cDevice and re-registering GPIO callbacks while the kiosk
@@ -34,7 +34,8 @@ public sealed class Esp32I2cBridge : IDeviceBridge, IDisposable
     private readonly CommandPolicy _policy;
     private readonly ILogger<Esp32I2cBridge> _logger;
 
-    private readonly I2cDevice _device;
+    // Replaced by Reconnect when the connection scan finds the column elsewhere.
+    private I2cDevice? _device;
     private readonly GpioController? _gpio;
 
     // The i2c bus is a single shared resource; concurrent transfers interleave
@@ -51,14 +52,77 @@ public sealed class Esp32I2cBridge : IDeviceBridge, IDisposable
         _policy = policy;
         _logger = logger;
 
-        _device = I2cDevice.Create(new I2cConnectionSettings(_startup.BusId, _startup.Address));
+        BusId = _startup.BusId;
+        Address = _startup.Address;
+        _device = TryOpen(BusId, Address);
 
         if (_startup.AttentionPin is { } pin)
         {
-            _gpio = new GpioController();
-            _gpio.OpenPin(pin, PinMode.InputPullUp);
-            _gpio.RegisterCallbackForPinValueChangedEvent(
-                pin, PinEventTypes.Falling, OnAttentionAsserted);
+            try
+            {
+                _gpio = new GpioController();
+                _gpio.OpenPin(pin, PinMode.InputPullUp);
+                _gpio.RegisterCallbackForPinValueChangedEvent(
+                    pin, PinEventTypes.Falling, OnAttentionAsserted);
+            }
+            catch (Exception ex)
+            {
+                // A missing attention line only costs unsolicited events; the
+                // kiosk must still start.
+                _logger.LogError(ex, "Attention pin {Pin} could not be opened", pin);
+                _gpio?.Dispose();
+                _gpio = null;
+            }
+        }
+    }
+
+    public int BusId { get; private set; }
+
+    public int Address { get; private set; }
+
+    public void Reconnect(int busId, int address)
+    {
+        _busLock.Wait();
+        try
+        {
+            _device?.Dispose();
+            BusId = busId;
+            Address = address;
+            _device = TryOpen(busId, address);
+            IsConnected = false;
+            _logger.LogInformation("i2c now on bus {Bus}, address 0x{Address:X2}", busId, address);
+        }
+        finally
+        {
+            _busLock.Release();
+        }
+    }
+
+    public async Task<T> ExclusiveAsync<T>(Func<Task<T>> work, CancellationToken ct)
+    {
+        await _busLock.WaitAsync(ct);
+        try
+        {
+            return await work();
+        }
+        finally
+        {
+            _busLock.Release();
+        }
+    }
+
+    private I2cDevice? TryOpen(int busId, int address)
+    {
+        try
+        {
+            return I2cDevice.Create(new I2cConnectionSettings(busId, address));
+        }
+        catch (Exception ex)
+        {
+            // A wrong bus number in the settings must not stop the kiosk from
+            // booting: the scan in Instellingen → Apparaat can fix it.
+            _logger.LogError(ex, "Could not open i2c bus {Bus}", busId);
+            return null;
         }
     }
 
@@ -104,6 +168,11 @@ public sealed class Esp32I2cBridge : IDeviceBridge, IDisposable
             {
                 try
                 {
+                    if (_device is null)
+                    {
+                        break;
+                    }
+
                     _device.Write(frame);
 
                     if (!instruction.ExpectsReply)
@@ -137,7 +206,7 @@ public sealed class Esp32I2cBridge : IDeviceBridge, IDisposable
                         "Bad frame from device on attempt {Attempt}/{Max} for {Command}",
                         attempt, maxRetries, command);
                 }
-                catch (IOException ex) when (attempt < maxRetries)
+                catch (IOException ex)
                 {
                     // Typical on an ESP32 slave under load: NACK or bus error.
                     _logger.LogWarning(
@@ -193,6 +262,6 @@ public sealed class Esp32I2cBridge : IDeviceBridge, IDisposable
         }
 
         _busLock.Dispose();
-        _device.Dispose();
+        _device?.Dispose();
     }
 }

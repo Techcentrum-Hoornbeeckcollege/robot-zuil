@@ -69,11 +69,22 @@ corrupted signal id would send a visitor to the wrong room.
 | `0x02` | `SHOW_DIRECTION` | `[signalId]` | `ACK [signalId]` |
 | `0x03` | `CLEAR` | — | `ACK` |
 | `0x04` | `READ_EVENT` | — | an event frame, or `NO_EVENT` |
+| `0x05` | `SET_POSITION` | `[position 0..100]` | `ACK [position]` |
 
 `signalId` comes from the room list under **Instellingen → Zalen**; `0` means
 "no indicator". The firmware does not know about rooms at all — only ids — so
 re-mapping a room to a different indicator is a setting on the host, not a
 reflash.
+
+### `SET_POSITION` (piston) — firmware still to do
+
+The host sends this from the slider on the greeting screen, up to ~8 times a
+second while someone drags. `position` is a percentage: `0` = fully in,
+`100` = fully out. The firmware should clamp it, move the piston (on the
+connector marked **CYL1** on the ESP32 board) and answer `ACK [position]`.
+How it drives the piston (servo PWM, motor driver, feedback) is up to the
+firmware; the host only sends the target. Until the firmware handles `0x05` it
+answers `NACK`, which the kiosk tolerates.
 
 ## Responses (device → host)
 

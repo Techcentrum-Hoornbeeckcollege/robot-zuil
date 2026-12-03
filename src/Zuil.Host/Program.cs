@@ -9,6 +9,7 @@ using Zuil.Device;
 using Zuil.Graph;
 using Zuil.Host;
 using Zuil.Host.Admin;
+using Zuil.Host.Device;
 using Zuil.Host.Endpoints;
 using Zuil.Host.Hubs;
 using Zuil.Host.Settings;
@@ -139,9 +140,14 @@ else
 
 builder.Services.AddSingleton<CommandPolicy>();
 
-if (useFakeDevice || !File.Exists("/dev/i2c-1"))
+builder.Services.AddSingleton<I2cScanner>();
+builder.Services.AddSingleton<I2cConnectionService>();
+builder.Services.AddSingleton<PistonState>();
+
+if (useFakeDevice || I2cScanner.AvailableBuses().Count == 0)
 {
-    // No i2c bus present means a dev machine. Falling back rather than crashing
+    // No i2c bus at all means a dev machine (or i2c switched off — the scan
+    // under Instellingen → Apparaat says so). Falling back rather than crashing
     // keeps `dotnet run` working on a laptop with no flags.
     builder.Services.AddSingleton<IDeviceBridge, FakeBridge>();
 }
@@ -231,20 +237,20 @@ app.MapHub<StatusHub>("/hub/status");
 // instead of a page — an unknown endpoint, a missing frontend — is in there.
 app.MapFrontendFallback(embedded);
 
-// Ping the column once at startup so a wiring fault shows up in the logs now,
-// rather than the first time a visitor searches.
+// Ping the column at startup; if it does not answer where the settings say,
+// try every bus, address and wiring until it does. The verdict lands in the
+// journal and under Instellingen → Apparaat.
 _ = Task.Run(async () =>
 {
-    var device = app.Services.GetRequiredService<IDeviceBridge>();
-    var logger = app.Services.GetRequiredService<ILogger<Program>>();
-
-    if (await device.PingAsync(CancellationToken.None))
+    try
     {
-        logger.LogInformation("Device responded to ping");
+        await app.Services.GetRequiredService<I2cConnectionService>()
+            .EnsureConnectedAsync(CancellationToken.None);
     }
-    else
+    catch (Exception ex)
     {
-        logger.LogError("Device did not respond to ping; check wiring and i2c address");
+        app.Services.GetRequiredService<ILogger<Program>>()
+            .LogError(ex, "i2c startup check failed");
     }
 });
 

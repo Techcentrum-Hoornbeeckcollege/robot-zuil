@@ -94,12 +94,40 @@ public static class DeviceCatalogue
         // line and collect events the kiosk's own handler is waiting for.
     };
 
+    /// <summary>
+    /// The piston in the column. Allowed from the kiosk because the greeting
+    /// screen has a slider for it; the payload is bounded to 0..100 here, so a
+    /// visitor cannot send anything the firmware was not built to expect.
+    /// </summary>
+    public static readonly DeviceCapability PistonPosition = new()
+    {
+        Key = "pistonPosition",
+        Label = "Zuiger",
+        Command = DeviceCommand.SetPosition,
+        Hint = "Zet de zuiger op een positie tussen 0 (in) en 100 (helemaal uit).",
+        AllowedFromKiosk = true,
+        Parameters =
+        [
+            new DeviceParameter
+            {
+                Key = "position",
+                Label = "Positie",
+                Minimum = 0,
+                Maximum = 100,
+                Step = 1,
+                Default = 0,
+                Unit = "%",
+            },
+        ],
+    };
+
     /// <summary>Declaration order is the order the admin screen shows them in.</summary>
     public static readonly IReadOnlyList<DeviceCapability> All =
     [
         Ping,
         ShowDirection,
         Clear,
+        PistonPosition,
         ReadEvent,
     ];
 
