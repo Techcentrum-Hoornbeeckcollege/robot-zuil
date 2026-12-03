@@ -50,6 +50,8 @@ interface TextFieldProps {
   placeholder?: string;
   type?: 'text' | 'password';
   multiline?: boolean;
+  /** 'numeric' gets the number pad on the on-screen keyboard. */
+  inputMode?: 'text' | 'numeric';
 }
 
 export function TextField({
@@ -62,6 +64,7 @@ export function TextField({
   placeholder,
   type = 'text',
   multiline = false,
+  inputMode = 'text',
 }: TextFieldProps) {
   return (
     <Field label={label} htmlFor={id} hint={hint} error={error}>
@@ -79,6 +82,7 @@ export function TextField({
           id={id}
           className="input"
           type={type}
+          inputMode={inputMode}
           value={value}
           placeholder={placeholder}
           autoComplete={type === 'password' ? 'new-password' : 'off'}

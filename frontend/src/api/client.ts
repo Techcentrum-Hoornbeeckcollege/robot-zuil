@@ -9,6 +9,8 @@ import type {
   AdminSettingsUpdate,
   AdminTestResult,
   Health,
+  I2cScanReport,
+  PistonState,
   KioskConfig,
   RoomAgendasResponse,
   RoomSummary,
@@ -77,6 +79,19 @@ export const api = {
     return fetch('/api/device/clear', { method: 'POST' }).then(() => undefined);
   },
 
+  piston(signal?: AbortSignal): Promise<PistonState> {
+    return fetch('/api/device/piston', { signal }).then(json<PistonState>);
+  },
+
+  setPiston(position: number, signal?: AbortSignal): Promise<PistonState> {
+    return send('/api/device/piston', 'POST', { position }, signal).then(json<PistonState>);
+  },
+
+  /** Lights the room's indicator on the column and returns nothing useful here. */
+  roomSchedule(roomId: string): Promise<void> {
+    return fetch(`/api/rooms/${encodeURIComponent(roomId)}/schedule`).then(() => undefined);
+  },
+
   // --- Agenda -------------------------------------------------------------
 
   kioskConfig(signal?: AbortSignal): Promise<KioskConfig> {
@@ -100,8 +115,9 @@ export const api = {
     return fetch('/api/admin/session', { signal }).then(json<AdminSession>);
   },
 
-  adminLogin(username: string, password: string, signal?: AbortSignal): Promise<AdminSession> {
-    return send('/api/admin/session', 'POST', { username, password }, signal)
+  /** PIN only: the server fills in the single admin account's username. */
+  adminLogin(pin: string, signal?: AbortSignal): Promise<AdminSession> {
+    return send('/api/admin/session', 'POST', { password: pin }, signal)
       .then(json<AdminSession>);
   },
 
@@ -149,6 +165,16 @@ export const api = {
   ): Promise<AdminDeviceReply> {
     return send('/api/admin/device/command', 'POST', { command, values }, signal)
       .then(json<AdminDeviceReply>);
+  },
+
+  /** Every bus, address and wiring; slow (several seconds). */
+  adminScanI2c(signal?: AbortSignal): Promise<I2cScanReport> {
+    return send('/api/admin/device/scan', 'POST', {}, signal).then(json<I2cScanReport>);
+  },
+
+  async adminLastScan(signal?: AbortSignal): Promise<I2cScanReport | null> {
+    const response = await fetch('/api/admin/device/scan', { signal });
+    return response.status === 204 ? null : json<I2cScanReport>(response);
   },
 
   adminSyncNow(): Promise<void> {

@@ -14,6 +14,26 @@ common ground — a missing ground is the most common cause of an i2c bus that
 Do **not** connect the Pi's 5V or 3.3V rail to the ESP32 if the ESP32 has its
 own supply; power it from one source only.
 
+The piston is driven by the ESP32 (connector marked **CYL1** on the board); the
+Pi only sends it a position 0–100 % with `SET_POSITION` — see
+[schema/device-protocol.md](../schema/device-protocol.md).
+
+## Not answering? Let the kiosk find it
+
+**Instellingen → Apparaat & i2c → Zoeken** (and automatically at every start,
+when the column does not answer where the settings say) tries, in order:
+
+1. every hardware bus `/dev/i2c-N`, every address `0x08`–`0x77`;
+2. a framed `PING` on everything that answers, to find the ESP32;
+3. if nothing answers at all: a slow software test on GPIO 2/3, first the
+   normal way round (SDA = GPIO 2), then swapped (SDA = GPIO 3). The pins are
+   handed back to the i2c hardware afterwards (`pinctrl`/`raspi-gpio`; reboot
+   if that fails).
+
+Whatever answers `PING` is used and saved straight away. If only the swapped
+test answers, or nothing answers at all, the screen says so: **swap the blue
+and yellow wires** (SDA ↔ SCL) and press Zoeken again.
+
 Keep SDA/SCL short — under ~20cm. i2c was designed for traces on one board, not
 for cable runs inside a column, and the symptom of too much capacitance is
 intermittent corruption rather than a clean failure.

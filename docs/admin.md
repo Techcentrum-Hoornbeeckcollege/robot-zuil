@@ -4,20 +4,24 @@ Voor wie de zuil in de hal beheert. Geen programmeerkennis nodig.
 
 ## Binnenkomen
 
-1. Tik onderaan het scherm op **Instellingen**.
-2. Log in. Standaard is dat **`admin`** met wachtwoord **`password`**.
+1. Tik rechtsboven op het **tandwiel**.
+2. Toets de pincode in. Standaard is dat **`1234`**.
+
+Het beheerscherm heeft links een zijbalk met de onderdelen, en linksonder een
+keuze voor licht, donker of systeem. Tik op een invoerveld en er verschijnt een
+toetsenbord op het scherm (QWERTY; voor cijfervelden een cijferblok).
 
 Na vijftien minuten zonder gebruik logt de zuil u uit (instelbaar onder
 Systeem). Het beheerscherm gaat al na twee minuten dicht, omdat een openstaand
 instellingenscherm in een openbare hal erger is dan een beginscherm.
 
-Vijf keer een verkeerd wachtwoord en inloggen wordt een paar minuten geweigerd.
+Vijf keer een verkeerde pincode en inloggen wordt een paar minuten geweigerd.
 Dat blijft gelden als iemand de stekker eruit trekt.
 
 ## De inloggegevens
 
-Standaard `admin` / `password`. **Verander dit meteen**, onder
-**Instellingen → Account**.
+Standaard pincode `1234`. **Verander dit meteen**, onder
+**Instellingen → Account & systeem**. Een pincode is 4 tot 8 cijfers.
 
 Zolang de standaardwaarden in gebruik zijn staat er een waarschuwing op het
 inlogscherm, boven het beheerscherm en onder Diagnose, en meldt de zuil het bij
@@ -30,7 +34,7 @@ aanpast. Na het opslaan worden alle beheersessies beëindigd.
 
 **Wachtwoord kwijt?** Er is geen bestand om aan te passen. Stop de dienst,
 verwijder `/var/lib/zuil/zuil-cache.db` en start opnieuw: de zuil begint dan
-weer met `admin` / `password`. Daarmee verdwijnen wel alle instellingen, de
+weer met pincode `1234`. Daarmee verdwijnen wel alle instellingen, de
 zalen en de opgeslagen Outlook-secret.
 
 ## De tabbladen

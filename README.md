@@ -1,18 +1,19 @@
 # robot-zuil
 
-A wayfinding kiosk for a building lobby. A visitor enters their name on a
-touchscreen; the kiosk looks them up across six Outlook room calendars, tells
-them which room their meeting is in and how to walk there, and an ESP32 lights
-the matching indicator on the column.
+A wayfinding kiosk for the Techcentrum Amersfoort. The greeting screen shows a
+big clock, a welcome, and today's meetings across six Outlook room calendars in
+big tappable rows. A visitor taps their meeting and sees which room it is in and
+how to walk there, while an ESP32 lights the matching indicator on the column.
+A slider on the same screen moves the piston in the column (0–100 %).
 
-It also shows what is on: **Straks**, every upcoming meeting across the building
-in order, and **Alle agenda's**, one column per room. Meeting subjects are hidden
-by default and the server is what hides them — see [docs/privacy.md](docs/privacy.md).
+Meeting subjects are hidden by default and the server is what hides them — see
+[docs/privacy.md](docs/privacy.md). Everything is in Dutch.
 
-Everything configurable is configured **from the touchscreen** — tap
-**Instellingen**, log in, and set Outlook credentials, rooms and walking
-directions, sync timing, device parameters, privacy, display, the listening
-port and the admin account itself. See [docs/admin.md](docs/admin.md).
+Everything configurable is configured **from the touchscreen** — tap the gear in
+the corner, enter the PIN, and set Outlook credentials and secrets, rooms and
+walking directions, sync timing, the i2c connection (with an automatic scan
+that also detects swapped SDA/SCL wires), privacy, the listening port and the
+PIN itself, with an on-screen keyboard. See [docs/admin.md](docs/admin.md).
 
 Ships as **one self-contained binary** — frontend, backend and hardware driver
 in a single file, with **no configuration files at all**. It keeps its state in
@@ -110,8 +111,8 @@ sudo systemctl start zuil-update.service
 
 ### 3. Set it up from the touchscreen
 
-Tap **Instellingen**, log in with `admin` / `password`, change the credentials
-under **Account**, then fill in Outlook, the rooms and the rest. See
+Tap the gear in the top-right corner, enter PIN `1234`, change the PIN
+under **Account & systeem**, then fill in Outlook, the rooms and the rest. See
 [docs/admin.md](docs/admin.md) and [docs/outlook-setup.md](docs/outlook-setup.md).
 
 ## Build the deliverable
@@ -126,10 +127,10 @@ Produces `artifacts/<rid>/zuil` — one file, nothing beside it. See
 
 ## Before this runs for real
 
-1. **Change the admin credentials.** They ship as `admin` / `password`, and the
-   Instellingen tab is visible to anyone — so until you change them, anyone who
+1. **Change the admin PIN.** It ships as `1234`, and the settings button is
+   visible to anyone — so until you change them, anyone who
    has read this repository can reconfigure the kiosk from the lobby. Do it
-   under Instellingen → Account on first login.
+   under Instellingen → Account & systeem on first login.
 2. **[docs/outlook-setup.md](docs/outlook-setup.md)** — register the Entra app,
    and *scope it to the six mailboxes with an `ApplicationAccessPolicy`*.
    Without that step, the credential on a device in a public lobby can read every

@@ -1,13 +1,32 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ComponentType } from 'react';
+import {
+  Activity,
+  CalendarClock,
+  ChevronRight,
+  Cpu,
+  DoorOpen,
+  KeyRound,
+  LogOut,
+  Monitor,
+  Moon,
+  MonitorSmartphone,
+  PanelLeft,
+  RefreshCw,
+  Sun,
+} from 'lucide-react';
+import { OnScreenKeyboard } from '../../components/OnScreenKeyboard';
 import { api, ApiError } from '../../api/client';
 import type { AdminFieldError, AdminRoom, AdminSettings, AdminSettingsUpdate } from '../../api/types';
 import { useIdleReset } from '../../hooks/useIdleReset';
-import { ADMIN_TABS } from '../../shell/viewState';
+import { ADMIN_NAV, adminNavItem } from '../../shell/viewState';
 import type { AdminTab } from '../../shell/viewState';
 import { AccountForm } from './AccountForm';
+import { DeviceScanPanel } from './DeviceScanPanel';
+import { useAppearance } from './useAppearance';
+import type { Appearance } from './useAppearance';
 import { DeviceSettingsForm } from './DeviceSettingsForm';
 import { DiagnosticsPanel } from './DiagnosticsPanel';
-import { DisplaySettingsForm } from './DisplaySettingsForm';
 import { GraphSettingsForm } from './GraphSettingsForm';
 import { PrivacySettingsForm } from './PrivacySettingsForm';
 import { RoomsEditor } from './RoomsEditor';
@@ -32,6 +51,22 @@ interface Props {
  */
 const ADMIN_IDLE_MS = 120_000;
 
+const ICONS: Record<AdminTab, ComponentType<{ className?: string }>> = {
+  outlook: KeyRound,
+  rooms: DoorOpen,
+  sync: RefreshCw,
+  device: Cpu,
+  display: MonitorSmartphone,
+  system: CalendarClock,
+  diagnostics: Activity,
+};
+
+const APPEARANCES: { id: Appearance; label: string; icon: ComponentType }[] = [
+  { id: 'light', label: 'Licht', icon: Sun },
+  { id: 'dark', label: 'Donker', icon: Moon },
+  { id: 'system', label: 'Systeem', icon: Monitor },
+];
+
 export function AdminPanel({ tab, onTab, onLeave, onChanged }: Props) {
   const [settings, setSettings] = useState<AdminSettings | null>(null);
   const [errors, setErrors] = useState<AdminFieldError[]>([]);
@@ -39,6 +74,23 @@ export function AdminPanel({ tab, onTab, onLeave, onChanged }: Props) {
   const [saved, setSaved] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [expired, setExpired] = useState(false);
+  const [appearance, setAppearance, dark] = useAppearance();
+  const [collapsed, setCollapsed] = useState(
+    () => window.localStorage.getItem('sidebar_state') === 'collapsed',
+  );
+  const root = useRef<HTMLDivElement>(null);
+
+  const toggleSidebar = () =>
+    setCollapsed((c) => {
+      window.localStorage.setItem('sidebar_state', c ? 'expanded' : 'collapsed');
+      return !c;
+    });
+
+  // Saved/errors belong to the page they were shown on.
+  useEffect(() => {
+    setSaved(false);
+    setErrors([]);
+  }, [tab]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -98,151 +150,212 @@ export function AdminPanel({ tab, onTab, onLeave, onChanged }: Props) {
     [onChanged],
   );
 
-  if (expired) {
+  const rootClass = `admin-root admin-shell${dark ? ' dark' : ''}${collapsed ? ' admin-collapsed' : ''}`;
+
+  if (expired || !settings) {
     return (
-      <div className="panel">
-        <h2>Sessie verlopen</h2>
-        <p>U bent uitgelogd. Houd de hoek weer ingedrukt om opnieuw in te loggen.</p>
-        <button className="button" type="button" onClick={onLeave}>
-          Terug
-        </button>
+      <div className={`admin-root pin-screen${dark ? ' dark' : ''}`}>
+        <div className="pin-card">
+          <h1 className="pin-title">{expired ? 'Sessie verlopen' : 'Instellingen'}</h1>
+          <p className="pin-description">
+            {expired
+              ? 'U bent uitgelogd. Open Instellingen opnieuw om in te loggen.'
+              : failure ?? 'Laden…'}
+          </p>
+          <button className="btn btn-primary" type="button" onClick={expired ? onLeave : leave}>
+            Terug naar start
+          </button>
+        </div>
       </div>
     );
   }
 
-  if (!settings) {
-    return (
-      <div className="panel">
-        {failure ? <p className="error">{failure}</p> : <p>Laden…</p>}
-        <button className="button" type="button" onClick={leave}>
-          Terug
-        </button>
-      </div>
-    );
-  }
+  const current = adminNavItem(tab);
 
   return (
-    <div className="admin">
-      <header className="admin-header">
-        <h2>Beheer</h2>
-        <button className="button button-secondary" type="button" onClick={leave}>
-          Uitloggen
-        </button>
-      </header>
+    <div ref={root} className={rootClass}>
+      <aside className="sidebar">
+        <div className="sidebar-header">
+          <span className="sidebar-logo">H</span>
+          <span className="sidebar-app">
+            <strong>Robot-zuil</strong>
+            <small>Techcentrum Amersfoort</small>
+          </span>
+        </div>
 
-      {settings.credentialsAreDefault && (
-        <p className="warning">
-          Dit apparaat gebruikt nog de standaardgegevens voor beheer. Iedereen die dit
-          project kent, kan hier dus binnen. Stel onder <strong>Account</strong> een eigen
-          gebruikersnaam en wachtwoord in.
-        </p>
-      )}
+        <nav className="sidebar-nav">
+          {ADMIN_NAV.map((group) => (
+            <div key={group.label} className="sidebar-group">
+              <div className="sidebar-group-label">{group.label}</div>
+              {group.items.map((item) => {
+                const Icon = ICONS[item.id];
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    title={item.label}
+                    className={item.id === tab ? 'sidebar-item sidebar-item-active' : 'sidebar-item'}
+                    onClick={() => onTab(item.id)}
+                  >
+                    <Icon className="icon" />
+                    <span className="sidebar-label">{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </nav>
 
-      <nav className="admin-tabs">
-        {ADMIN_TABS.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            className={item.id === tab ? 'admin-tab admin-tab-active' : 'admin-tab'}
-            onClick={() => onTab(item.id)}
-          >
-            {item.label}
+        <div className="sidebar-footer">
+          <div className="appearance" role="radiogroup" aria-label="Weergave">
+            {APPEARANCES.map(({ id, label, icon: Icon }) => (
+              <button
+                key={id}
+                type="button"
+                role="radio"
+                aria-checked={appearance === id}
+                title={label}
+                className={appearance === id ? 'appearance-tab appearance-tab-active' : 'appearance-tab'}
+                onClick={() => setAppearance(id)}
+              >
+                <Icon />
+                <span className="sidebar-label">{label}</span>
+              </button>
+            ))}
+          </div>
+
+          <button type="button" className="sidebar-item sidebar-user" onClick={leave}>
+            <span className="avatar">{settings.username.slice(0, 2).toUpperCase()}</span>
+            <span className="sidebar-label sidebar-user-text">
+              <strong>{settings.username}</strong>
+              <small>Uitloggen</small>
+            </span>
+            <LogOut className="icon sidebar-label" />
           </button>
-        ))}
-      </nav>
+        </div>
+      </aside>
 
-      {failure && <p className="error">{failure}</p>}
+      <div className="inset">
+        <header className="content-header">
+          <button
+            type="button"
+            className="btn btn-ghost btn-icon"
+            aria-label="Zijbalk in- of uitklappen"
+            onClick={toggleSidebar}
+          >
+            <PanelLeft />
+          </button>
+          <nav className="breadcrumbs">
+            <span>Instellingen</span>
+            <ChevronRight />
+            <span className="breadcrumb-current">{current.label}</span>
+          </nav>
+          <button type="button" className="btn btn-outline content-exit" onClick={leave}>
+            <LogOut /> Terug naar start
+          </button>
+        </header>
 
-      {/* Each form seeds a local draft from its props, so it is remounted by key
-          when the saved values change. Settings only change on save, never
-          while someone is typing. */}
-      {tab === 'outlook' && (
-        <GraphSettingsForm
-          key={`graph-${settings.graph.secretIsSet}-${settings.graph.tenantId}-${settings.graph.clientId}-${settings.graph.timeZone}`}
-          settings={settings.graph}
-          errors={errors}
-          busy={busy}
-          saved={saved}
-          onSave={save}
-        />
-      )}
+        <div className="page">
+          <div className="page-heading">
+            <h1>{current.label}</h1>
+            <p>{current.description}</p>
+          </div>
 
-      {tab === 'sync' && (
-        <SyncSettingsForm
-          key={JSON.stringify(settings.sync)}
-          settings={settings.sync}
-          errors={errors}
-          busy={busy}
-          saved={saved}
-          onSave={save}
-        />
-      )}
+          {settings.credentialsAreDefault && (
+            <p className="warning">
+              De standaardpincode (1234) is nog actief. Iedereen die dit project kent, kan hier
+              binnen. Stel onder <strong>Account &amp; systeem</strong> een eigen pincode in.
+            </p>
+          )}
 
-      {tab === 'rooms' && (
-        <RoomsEditor
-          key={JSON.stringify(settings.rooms)}
-          rooms={settings.rooms}
-          onSaved={roomsSaved}
-        />
-      )}
+          {failure && <p className="error">{failure}</p>}
 
-      {tab === 'privacy' && (
-        <PrivacySettingsForm
-          key={JSON.stringify(settings.privacy)}
-          settings={settings.privacy}
-          errors={errors}
-          busy={busy}
-          saved={saved}
-          onSave={save}
-        />
-      )}
+          {tab === 'outlook' && (
+            <GraphSettingsForm
+              key={`graph-${settings.graph.secretIsSet}-${settings.graph.tenantId}-${settings.graph.clientId}-${settings.graph.timeZone}`}
+              settings={settings.graph}
+              errors={errors}
+              busy={busy}
+              saved={saved}
+              onSave={save}
+            />
+          )}
 
-      {tab === 'device' && (
-        <DeviceSettingsForm
-          key={JSON.stringify(settings.device)}
-          settings={settings.device}
-          rooms={settings.rooms}
-          errors={errors}
-          busy={busy}
-          saved={saved}
-          onSave={save}
-        />
-      )}
+          {tab === 'sync' && (
+            <SyncSettingsForm
+              key={JSON.stringify(settings.sync)}
+              settings={settings.sync}
+              errors={errors}
+              busy={busy}
+              saved={saved}
+              onSave={save}
+            />
+          )}
 
-      {tab === 'display' && (
-        <DisplaySettingsForm
-          key={JSON.stringify(settings.ui)}
-          settings={settings.ui}
-          errors={errors}
-          busy={busy}
-          saved={saved}
-          onSave={save}
-        />
-      )}
+          {tab === 'rooms' && (
+            <RoomsEditor
+              key={JSON.stringify(settings.rooms)}
+              rooms={settings.rooms}
+              onSaved={roomsSaved}
+            />
+          )}
 
-      {tab === 'system' && (
-        <SystemSettingsForm
-          key={JSON.stringify([settings.security, settings.network, settings.browser])}
-          security={settings.security}
-          network={settings.network}
-          browser={settings.browser}
-          errors={errors}
-          busy={busy}
-          saved={saved}
-          onSave={save}
-        />
-      )}
+          {tab === 'device' && (
+            <>
+              <DeviceScanPanel />
+              <DeviceSettingsForm
+                key={JSON.stringify(settings.device)}
+                settings={settings.device}
+                rooms={settings.rooms}
+                errors={errors}
+                busy={busy}
+                saved={saved}
+                onSave={save}
+              />
+            </>
+          )}
 
-      {tab === 'account' && (
-        <AccountForm
-          key={settings.username}
-          username={settings.username}
-          credentialsAreDefault={settings.credentialsAreDefault}
-          onChanged={onLeave}
-        />
-      )}
+          {tab === 'display' && (
+            <>
+              <PrivacySettingsForm
+                key={JSON.stringify(settings.privacy)}
+                settings={settings.privacy}
+                errors={errors}
+                busy={busy}
+                saved={saved}
+                onSave={save}
+              />
+            </>
+          )}
 
-      {tab === 'diagnostics' && <DiagnosticsPanel />}
+          {tab === 'system' && (
+            <>
+              <h2 className="section-title">Pincode</h2>
+              <AccountForm
+                key={settings.username}
+                username={settings.username}
+                credentialsAreDefault={settings.credentialsAreDefault}
+                onChanged={onLeave}
+              />
+              <h2 className="section-title">Systeem</h2>
+              <SystemSettingsForm
+                key={JSON.stringify([settings.security, settings.network, settings.browser])}
+                security={settings.security}
+                network={settings.network}
+                browser={settings.browser}
+                errors={errors}
+                busy={busy}
+                saved={saved}
+                onSave={save}
+              />
+            </>
+          )}
+
+          {tab === 'diagnostics' && <DiagnosticsPanel />}
+        </div>
+      </div>
+
+      <OnScreenKeyboard scope={root} />
     </div>
   );
 }

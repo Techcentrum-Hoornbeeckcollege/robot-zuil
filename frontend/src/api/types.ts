@@ -310,3 +310,35 @@ export interface AdminDeviceReply {
   roundTripMs: number | null;
   attempts: number | null;
 }
+
+// --- Piston and i2c -------------------------------------------------------
+
+export interface PistonState {
+  position: number;
+  connected: boolean;
+  ok: boolean;
+}
+
+export interface I2cBusReport {
+  busId: number;
+  addresses: number[];
+  pingAddresses: number[];
+  error: string | null;
+}
+
+export interface I2cSoftwareProbe {
+  attempted: boolean;
+  normalAddresses: number[];
+  swappedAddresses: number[];
+  lineLevels: string | null;
+  error: string | null;
+}
+
+export interface I2cScanReport {
+  buses: I2cBusReport[];
+  software: I2cSoftwareProbe;
+  found: { busId: number; address: number } | null;
+  suggestSwap: boolean;
+  verdict: string;
+  log: string[];
+}

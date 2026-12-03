@@ -101,7 +101,7 @@ Nothing else needs editing over SSH. The kiosk starts with no Outlook
 credentials, says so, and waits — it does not fail in a loop.
 
 1. Tap **Instellingen** at the bottom of the screen.
-2. Log in with **`admin` / `password`**.
+2. Tap the gear (top-right) and enter PIN **`1234`**.
 3. **Account** — change both, now. Until you do, anyone who knows this project
    can reconfigure the kiosk from the lobby.
 4. **Outlook** — tenant id, client id, client secret, then *Opslaan en testen*.
