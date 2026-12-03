@@ -11,6 +11,77 @@ i2c, and a piston. Your job: **check the new version, run it, verify the i2c lin
 to the ESP32, and deploy it**. Report back clearly at the end. Ask me (multiple
 choice, short) before anything destructive or anything not listed here.
 
+## How to work with me
+
+- Answer **short and direct**, focused on my goal. No long essays.
+- If the goal isn't clear, **ask multiple-choice questions** instead of guessing.
+- Build it exactly the way I ask, not the way you interpret it.
+
+## Project context (everything decided so far)
+
+**What it is.** A Raspberry Pi built into a big pole ("zuil") in the
+**Techcentrum Amersfoort**, next to **Hoornbeeck College Amersfoort**. Visitors
+use it to sign in to meetings and to find their way to the right room. The Pi
+is the system that gets deployed; the touchscreen attached to it is the
+production screen. Its resolution and orientation were never confirmed, so the
+UI scales to any size, portrait or landscape. Everything is aimed at a
+**Dutch audience**, so all UI text is in Dutch.
+
+**What existed before (v0.4.1).** An ASP.NET Core 9 single-file binary with an
+embedded React/Vite frontend, Outlook (Microsoft Graph) sync of six room
+calendars into SQLite, settings edited from the touchscreen, an ESP32 on i2c
+lighting room indicators, and systemd + Chromium `--kiosk` on the Pi. Layout:
+`src/Zuil.*` (Core, Graph, Storage, Device, Host), `frontend/`,
+`firmware/esp32/`, `schema/device-protocol.md`, `docs/`, `scripts/`, `deploy/`.
+The request was to "rework everything" while the base system keeps working.
+
+**My requirements and the answers I gave:**
+- Mostly **easy navigation**: big buttons and an easy list of today's meetings.
+  - The home screen shows: **today's meetings list + clock/welcome**. Name
+    search and the old agenda screens ("Straks", "Alle agenda's", attract
+    screen) were removed from the UI.
+  - "Sign in to a meeting" means **just find it + get directions** (no check-in
+    log, no notifying the organiser).
+  - Meeting **titles stay hidden** on the public screen (the server hides them).
+- A **settings button always in the corner**, protected by a login.
+  - Login is a **PIN code** on a big numeric keypad (default `1234`).
+- **Admin panel** with tabs in the neutral shadcn-style sidebar look (the
+  `neutral-sidebar-style` skill), made for a kiosk, with an **on-screen
+  keyboard** (Dutch QWERTY, plus a number pad for numeric fields).
+  - Pages: Outlook & secrets (everything needed for the agenda API), Ruimtes,
+    Synchronisatie, Apparaat/i2c, Weergave & Privacy, Account & Systeem,
+    Diagnose.
+  - Theme: **switchable light/dark/system** (admin only).
+- **Piston** in the pole, controlled over i2c **via the ESP32**.
+  - Position **0–100 %**, set by the user on screen with a slider, **live while
+    dragging**.
+  - First version: a big "Zuiger" fader at the bottom. Then I said the UI was
+    **too bloated**: now it's a very clean, easy-to-read UI, and the slider is
+    called **"Hoogte"**, smaller, docked on the **right side**, always on screen.
+  - How the ESP32 drives the piston (servo, motor driver, feedback) is
+    **unknown**. The ESP board has a connector labelled **"CYL1"** on its side.
+    **The firmware will be done separately (Pi side only for now)**, so the
+    command is documented in `schema/device-protocol.md` and is not
+    implemented on the ESP.
+- **i2c:** Pi pins **GPIO 2 (SDA) and GPIO 3 (SCL)**. "Test every way to connect
+  until something works; if everything fails, tell me and I'll swap the
+  **blue and yellow** wires." i2c is expected to already work on the ESP side.
+- **Colours:** the visitor screens should use bright colours plus Hoornbeeck
+  colours. The Hoornbeeck website was unreachable from the cloud session, so
+  the current palette is a guess: a single calm blue accent `#1b4fa0` on white
+  (CSS variables `--v-*` at the top of `frontend/src/styles.css`, plus unused
+  `--hb-*` brand variables). **The real Hoornbeeck hex colours are still to
+  do.** If you can reach hoornbeeck.nl, ask me whether to apply its colours.
+
+**Open items:**
+1. ESP32 firmware: handle `SET_POSITION 0x05` (0–100) → move the piston on CYL1.
+2. Real Hoornbeeck colours.
+3. Confirm the i2c link on the real hardware (`i2cdetect`/scan), and whether
+   the wires need swapping.
+4. Fill in Outlook credentials and rooms on the device, and change the PIN.
+5. Release this branch (then the auto-updater can be re-enabled).
+6. A pull request has not been made yet; ask me first.
+
 ## Context: what changed on this branch
 
 Repository: `Techcentrum-Hoornbeeckcollege/robot-zuil`, branch
