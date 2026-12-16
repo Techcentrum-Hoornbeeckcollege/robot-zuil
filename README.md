@@ -8,6 +8,10 @@ Aan de rechterrand van elk bezoekersscherm zit een smalle **Hoogte**-schuif. Daa
 
 Alles op het scherm is in het Nederlands. Onderwerpen van vergaderingen zijn standaard verborgen en de server verbergt ze zelf, zie [docs/privacy.md](docs/privacy.md).
 
+## Over dit project en Claude
+
+Een deel van dit project is gemaakt met hulp van Claude (AI), waaronder stukken code, de tests en deze documentatie. Voor het functioneren van de zuil maakt dat niet veel uit. Deze README en de bestanden in `docs/` zijn wel bedoeld om bij latere deploys opnieuw te gebruiken, zodat uitrollen en bijwerken makkelijk blijft. Houd ze dus bij als er iets verandert.
+
 ## Hoe het werkt
 
 ```
@@ -58,7 +62,11 @@ tests/
 ## Wat je nodig hebt
 
 **Hardware**
-- Raspberry Pi met Ubuntu of Raspberry Pi OS (arm64), touchscreen en internet
+- Raspberry Pi met Ubuntu of Raspberry Pi OS (arm64) en internet
+- Voeding Pi: een **18 W USB-C-lader (5 V)**
+- Touchscreen met een eigen voeding van **19 V**
+- Beeld: een **display-naar-HDMI-kabel** van het scherm naar de Pi
+- Touch: een **USB-naar-USB-C-kabel** van het scherm naar de Pi (USB-C aan de kant van het scherm)
 - ESP32 (`esp32dev`) met relaisbord en zuiger
 - Vier draden tussen Pi en ESP32: SDA, SCL en GND, en eventueel de attention-lijn
 
