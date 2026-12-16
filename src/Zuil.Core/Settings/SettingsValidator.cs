@@ -276,6 +276,23 @@ public static class SettingsValidator
                 "Dit is de maskering, niet de secret. Plak de echte waarde uit Entra.");
         }
 
+        // The Secret ID column in Entra is a GUID and sits right next to the
+        // Value. Entra refuses it as invalid_client, which says nothing about why.
+        if (Guid.TryParse(secret.Trim(), out _))
+        {
+            return new FieldError(
+                "graph.secret",
+                "Dit lijkt de Secret ID (een GUID). Vul de Value van de secret in, "
+                + "niet de Secret ID.");
+        }
+
+        if (secret.Trim().Any(char.IsWhiteSpace))
+        {
+            return new FieldError(
+                "graph.secret",
+                "Een secret bevat geen spaties. Controleer wat je hebt ingevuld.");
+        }
+
         return null;
     }
 

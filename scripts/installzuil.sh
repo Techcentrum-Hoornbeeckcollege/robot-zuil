@@ -22,8 +22,9 @@ elif command -v apt-get >/dev/null 2>&1; then
   # ICU package name varies by distro version (libicu70, libicu72, libicu74 …)
   ICU_PKG="$(apt-cache search '^libicu[0-9]' 2>/dev/null | grep -v -- '-dev' | head -1 | cut -d' ' -f1)"
   if [ -n "$ICU_PKG" ]; then
-    apt-get install -y --no-install-recommends "$ICU_PKG" curl unzip
-    echo "    installed $ICU_PKG, curl and unzip"
+    # weston: its kiosk shell is the compositor the kiosk screen runs in.
+    apt-get install -y --no-install-recommends "$ICU_PKG" curl unzip weston
+    echo "    installed $ICU_PKG, curl, unzip and weston"
   else
     echo "    WARNING: Could not find ICU package; install libicu manually." >&2
   fi
@@ -116,10 +117,61 @@ else
   echo "    WARNING: No systemd unit files found to install." >&2
 fi
 
+echo "==> Installing the kiosk screen"
+# The unit (copied above) runs Weston + Firefox as zuil on tty7. Its helpers live
+# outside the release so a running kiosk never loses them during an update.
+KIOSK_SRC=""
+for dir in "$DEPLOY/../deploy" "$DEPLOY/deploy" "$DEPLOY"; do
+  if [ -f "$dir/zuil-kiosk-browser.sh" ]; then KIOSK_SRC="$dir"; break; fi
+done
+if [ -n "$KIOSK_SRC" ]; then
+  install -d -m 0755 /usr/local/lib/zuil
+  install -m 0755 "$KIOSK_SRC/zuil-kiosk-browser.sh" "$KIOSK_SRC/zuil-kiosk-exit.sh" \
+    "$KIOSK_SRC/zuil-kiosk-front.sh" /usr/local/lib/zuil/
+  install -m 0644 "$KIOSK_SRC/zuil-kiosk-user.js" "$KIOSK_SRC/zuil-kiosk-weston.ini" /usr/local/lib/zuil/
+  # Lets the backend leave/restart the kiosk (admin panel, watchdog) - that unit only.
+  install -d -m 0755 /etc/polkit-1/rules.d
+  install -m 0644 "$KIOSK_SRC/50-zuil-kiosk.rules" /etc/polkit-1/rules.d/
+  # "Kiosk starten" on the desktop, for after "Kioskmodus afsluiten".
+  install -m 0644 "$KIOSK_SRC/zuil-kiosk.desktop" /usr/share/applications/
+  echo "    installed kiosk helpers, polkit rule and desktop launcher"
+else
+  echo "    WARNING: kiosk helper files not found; the kiosk screen will not start." >&2
+fi
+
+# The kiosk session has no desktop portal backend: a D-Bus activation of
+# xdg-desktop-portal there hangs 25 s and holds up Firefox's first frame.
+# Masked for user zuil only; the normal desktop keeps its portals.
+ZUIL_HOME="$(getent passwd zuil | cut -d: -f6)"
+if [ -n "$ZUIL_HOME" ] && [ -d "$ZUIL_HOME" ]; then
+  install -d -o zuil -g zuil "$ZUIL_HOME/.config" "$ZUIL_HOME/.config/systemd" "$ZUIL_HOME/.config/systemd/user"
+  for unit in xdg-desktop-portal.service xdg-desktop-portal-gnome.service xdg-desktop-portal-gtk.service; do
+    ln -sfn /dev/null "$ZUIL_HOME/.config/systemd/user/$unit"
+  done
+  chown -h zuil:zuil "$ZUIL_HOME/.config/systemd/user/"*
+  echo "    desktop portals masked for the kiosk user"
+fi
+
+# The Pi itself never sleeps: a lobby screen that suspended needed the power
+# button to come back. Screen blanking is off in Weston (idle-time=0).
+if [ -d /run/systemd/system ]; then
+  systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target >/dev/null 2>&1 || true
+  echo "    system sleep disabled"
+fi
+
+# Ctrl+Alt+Del must not reboot a lobby screen (nor pressing it 7 times fast).
+if [ -d /run/systemd/system ]; then
+  systemctl mask ctrl-alt-del.target >/dev/null 2>&1 || true
+  install -d -m 0755 /etc/systemd/system.conf.d
+  printf '[Manager]\nCtrlAltDelBurstAction=none\n' > /etc/systemd/system.conf.d/zuil-kiosk.conf
+  echo "    Ctrl+Alt+Del disabled"
+fi
+
 # Only talk to systemctl when systemd is actually running (e.g. not inside a
 # container). On a real host this enables the services automatically.
 if [ -d /run/systemd/system ]; then
   systemctl daemon-reload
+  systemctl daemon-reexec
   systemd-tmpfiles --create
   systemctl enable zuil.service zuil-kiosk.service
   systemctl enable --now zuil-update.timer

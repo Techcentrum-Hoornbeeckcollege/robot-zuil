@@ -342,3 +342,28 @@ export interface I2cScanReport {
   verdict: string;
   log: string[];
 }
+
+export type AdminLogLevel = 'Trace' | 'Debug' | 'Information' | 'Warning' | 'Error' | 'Critical';
+
+export interface AdminLogEntry {
+  id: number;
+  time: string;
+  level: AdminLogLevel;
+  category: string;
+  message: string;
+  exception: string | null;
+}
+
+export interface AdminLogs {
+  entries: AdminLogEntry[];
+  capacity: number;
+}
+
+/** GET /api/admin/kiosk: the kiosk screen as systemd sees it. */
+export interface AdminKioskStatus {
+  /** False on a machine without the zuil-kiosk unit (a laptop, dev mode). */
+  installed: boolean;
+  active: boolean;
+  activeState: string | null;
+  lastHeartbeat: string | null;
+}

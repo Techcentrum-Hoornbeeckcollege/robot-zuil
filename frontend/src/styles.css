@@ -440,6 +440,19 @@ svg {
 .height-offline {
   font-size: calc(1.6 * var(--u));
   color: #e5484d;
+  text-align: center;
+}
+
+/* No answer from the ESP32: the slider is visibly out of use. */
+.height-locked .height-track,
+.height-locked .height-step,
+.height-locked .height-value {
+  opacity: 0.35;
+  pointer-events: none;
+}
+
+.height-step:disabled {
+  cursor: default;
 }
 
 /* ==========================================================================
@@ -876,6 +889,30 @@ body.osk-open .page {
   margin: 0;
   font-size: 0.85rem;
   color: var(--muted-foreground);
+}
+
+.admin-field-warning {
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 500;
+  color: var(--destructive, #c62828);
+}
+
+.admin-secret-entry {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.admin-secret-entry .button {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.admin-secret-entry .button svg {
+  width: 1rem;
+  height: 1rem;
 }
 
 .input {
@@ -1373,4 +1410,89 @@ body.osk-open .page {
   overflow: hidden;
   clip: rect(0 0 0 0);
   white-space: nowrap;
+}
+
+.admin-unsaved {
+  display: grid;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.admin-unsaved p {
+  margin: 0;
+}
+
+/* Diagnose → Logboek */
+.admin-logs {
+  margin-top: 1.5rem;
+}
+
+.log-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 32rem;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.8rem;
+}
+
+.log-line {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 0.75rem;
+  row-gap: 0.15rem;
+  padding: 0.4rem 0.6rem;
+  border-bottom: 1px solid var(--border);
+  align-items: baseline;
+}
+
+.log-line:last-child {
+  border-bottom: none;
+}
+
+.log-time,
+.log-source {
+  color: var(--muted-foreground);
+}
+
+.log-source {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.log-level {
+  font-weight: 600;
+}
+
+.log-source {
+  max-width: 16rem;
+}
+
+.log-message {
+  flex: 1 0 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.log-exception {
+  display: block;
+  color: var(--muted-foreground);
+}
+
+.log-warning .log-level {
+  color: var(--warn-fg);
+}
+
+.log-error .log-level,
+.log-critical .log-level {
+  color: var(--destructive);
+}
+
+.log-error,
+.log-critical {
+  background: color-mix(in oklch, var(--destructive) 8%, transparent);
 }

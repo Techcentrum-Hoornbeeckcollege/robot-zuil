@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { CheckCircle2, LoaderCircle, Radar, Shuffle, XCircle } from 'lucide-react';
 import { api } from '../../api/client';
 import type { I2cScanReport } from '../../api/types';
+import { describeRequestFailure } from './saveFailure';
 
 const hex = (n: number) => `0x${n.toString(16).toUpperCase().padStart(2, '0')}`;
 
@@ -25,8 +26,8 @@ export function DeviceScanPanel() {
     setFailure(null);
     try {
       setReport(await api.adminScanI2c());
-    } catch {
-      setFailure('Zoeken is mislukt. Kijk in het logboek (journalctl -u zuil).');
+    } catch (caught) {
+      setFailure(`Zoeken is mislukt: ${describeRequestFailure(caught)}`);
     } finally {
       setBusy(false);
     }

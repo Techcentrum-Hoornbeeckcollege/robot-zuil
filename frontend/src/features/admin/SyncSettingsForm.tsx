@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { api } from '../../api/client';
 import type { AdminFieldError, AdminSettingsUpdate, AdminSyncSettings } from '../../api/types';
 import { errorFor, NumberField, SaveActions } from './fields';
+import { describeRequestFailure } from './saveFailure';
+import { useUnsaved } from './unsaved';
 
 interface Props {
   settings: AdminSyncSettings;
@@ -14,6 +16,7 @@ interface Props {
 export function SyncSettingsForm({ settings, errors, busy, saved, onSave }: Props) {
   const [draft, setDraft] = useState(settings);
   const [syncing, setSyncing] = useState(false);
+  const [syncMessage, setSyncMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
   const dirty =
     draft.intervalMinutes !== settings.intervalMinutes ||
@@ -21,6 +24,7 @@ export function SyncSettingsForm({ settings, errors, busy, saved, onSave }: Prop
     draft.windowAheadHours !== settings.windowAheadHours ||
     draft.staleAfterMinutes !== settings.staleAfterMinutes ||
     draft.retainPastMeetingsForHours !== settings.retainPastMeetingsForHours;
+  useUnsaved('sync', dirty);
 
   function set<K extends keyof AdminSyncSettings>(key: K, value: AdminSyncSettings[K]) {
     setDraft((previous) => ({ ...previous, [key]: value }));
@@ -28,8 +32,19 @@ export function SyncSettingsForm({ settings, errors, busy, saved, onSave }: Prop
 
   async function syncNow() {
     setSyncing(true);
+    setSyncMessage(null);
     try {
       await api.adminSyncNow();
+      setSyncMessage({
+        ok: true,
+        text: 'Synchronisatie gestart. Het resultaat staat zo onder Diagnose.',
+      });
+    } catch (caught) {
+      // Used to have no catch at all: a failure showed nothing.
+      setSyncMessage({
+        ok: false,
+        text: `Synchroniseren kon niet worden gestart: ${describeRequestFailure(caught)}`,
+      });
     } finally {
       // Deliberately brief: the worker wakes within a second or two, and what
       // proves it worked is the agenda, not this button.
@@ -109,6 +124,10 @@ export function SyncSettingsForm({ settings, errors, busy, saved, onSave }: Prop
           {syncing ? 'Bezig…' : 'Nu synchroniseren'}
         </button>
       </SaveActions>
+
+      {syncMessage && (
+        <p className={syncMessage.ok ? 'admin-field-hint' : 'error'}>{syncMessage.text}</p>
+      )}
     </section>
   );
 }

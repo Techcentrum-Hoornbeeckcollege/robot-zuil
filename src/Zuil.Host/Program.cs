@@ -42,6 +42,11 @@ builder.Logging.SetMinimumLevel(LogLevel.Information);
 builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning);
 builder.Logging.AddFilter("Microsoft.Hosting.Lifetime", LogLevel.Information);
 
+// The newest log lines, in memory, for Instellingen → Diagnose → Logboek.
+var logBuffer = new Zuil.Host.Diagnostics.LogBuffer();
+builder.Logging.AddProvider(logBuffer);
+builder.Services.AddSingleton(logBuffer);
+
 using var bootstrapLoggers = LoggerFactory.Create(logging =>
 {
     logging.AddSimpleConsole(console => console.TimestampFormat = "HH:mm:ss ");
@@ -161,6 +166,21 @@ else
 builder.Services.AddSingleton<CalendarSyncWorker>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<CalendarSyncWorker>());
 
+// Keeps IDeviceBridge.IsConnected current, so the height slider can lock the
+// moment the ESP32 stops answering.
+builder.Services.AddHostedService<DeviceHeartbeatWorker>();
+
+// The kiosk screen: admin-only exit, and a restart when its page goes quiet.
+builder.Services.AddSingleton(sp => new Zuil.Host.Kiosk.KioskControl(
+    dataDirectory, sp.GetRequiredService<ILogger<Zuil.Host.Kiosk.KioskControl>>()));
+builder.Services.AddHostedService<KioskWatchdogWorker>();
+
+// A request body that cannot be bound (bad JSON, a wrong type) is otherwise
+// answered with an empty 400 that the admin panel cannot explain and that is
+// not logged. Throw instead, so the middleware below can log it and answer in
+// the same shape as a validation error.
+builder.Services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = true);
+
 var app = builder.Build();
 
 // Say where we are reading and writing, every start. On a wall-mounted machine
@@ -224,12 +244,43 @@ app.UseStaticFiles(new StaticFileOptions
 
 app.UseRateLimiter();
 
+// Turn binding failures into a readable answer. Only the JSON path of the bad
+// field is logged and returned, never the request body: on the Outlook page
+// that body holds the client secret.
+app.Use(async (context, next) =>
+{
+    try
+    {
+        await next(context);
+    }
+    catch (BadHttpRequestException ex) when (!context.Response.HasStarted)
+    {
+        var path = (ex.InnerException as System.Text.Json.JsonException)?.Path;
+        var field = string.IsNullOrEmpty(path) ? "" : path.TrimStart('$', '.');
+
+        context.RequestServices.GetRequiredService<ILogger<Program>>().LogWarning(
+            "Rejected {Method} {Path}: the request could not be read (field: {Field})",
+            context.Request.Method,
+            context.Request.Path,
+            string.IsNullOrEmpty(field) ? "-" : field);
+
+        var message = string.IsNullOrEmpty(field)
+            ? "De server kon de gegevens niet lezen. Er is niets opgeslagen."
+            : $"De server kon het veld '{field}' niet lezen. Er is niets opgeslagen.";
+
+        context.Response.StatusCode = ex.StatusCode;
+        await context.Response.WriteAsJsonAsync(
+            new AdminValidationResponse([new AdminFieldError(field, message)]));
+    }
+});
+
 app.MapSearchEndpoints();
 app.MapRoomEndpoints();
 app.MapAgendaEndpoints();
 app.MapDeviceEndpoints();
 app.MapHealthEndpoints();
 app.MapAdminEndpoints();
+app.MapKioskEndpoints();
 app.MapHub<StatusHub>("/hub/status");
 
 // SPA fallback: any non-API route hands back index.html so client-side routing

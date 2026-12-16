@@ -194,9 +194,14 @@ public static class AdminEndpoints
             // settings record at all.
             FieldError? secretError = null;
             var action = request.Graph?.SecretAction ?? SecretAction.Keep;
+
+            // A secret never has leading or trailing whitespace, but a paste
+            // often brings some along, and Entra then refuses it as
+            // invalid_client with nothing on screen to show why.
+            var secret = request.Graph?.Secret?.Trim() ?? "";
             if (action == SecretAction.Set)
             {
-                secretError = SettingsValidator.ValidateSecret(request.Graph?.Secret ?? "");
+                secretError = SettingsValidator.ValidateSecret(secret);
             }
 
             if (errors.Count > 0 || secretError is not null)
@@ -216,7 +221,7 @@ public static class AdminEndpoints
             switch (action)
             {
                 case SecretAction.Set:
-                    await store.SetGraphSecretAsync(request.Graph!.Secret, ct);
+                    await store.SetGraphSecretAsync(secret, ct);
                     break;
                 case SecretAction.Clear:
                     await store.SetGraphSecretAsync(null, ct);
@@ -493,6 +498,22 @@ public static class AdminEndpoints
         {
             worker.Wake();
             return Results.Accepted();
+        });
+
+        // The newest log lines, already scrubbed of credentials by LogBuffer.
+        // Admin-only, like everything under this group.
+        admin.MapGet("/logs", (
+            Zuil.Host.Diagnostics.LogBuffer logs,
+            long? after,
+            string? level) =>
+        {
+            var minimum = Enum.TryParse<LogLevel>(level, ignoreCase: true, out var parsed)
+                ? parsed
+                : LogLevel.Information;
+
+            return Results.Ok(new AdminLogsResponse(
+                logs.Since(after ?? 0, minimum),
+                Zuil.Host.Diagnostics.LogBuffer.Capacity));
         });
 
         admin.MapGet("/diagnostics", async (
@@ -786,6 +807,10 @@ public sealed record AdminErrorResponse(string Error);
 
 public sealed record AdminFieldError(string Field, string Message);
 
+public sealed record AdminLogsResponse(
+    IReadOnlyList<Zuil.Host.Diagnostics.LogEntry> Entries,
+    int Capacity);
+
 public sealed record AdminValidationResponse(IReadOnlyList<AdminFieldError> Errors);
 
 public sealed record AdminTestResponse(bool Ok, string Message);
@@ -795,6 +820,14 @@ public sealed record AdminTestResponse(bool Ok, string Message);
 // ---------------------------------------------------------------------------
 
 /// <summary>What to do with the client secret on this save.</summary>
+/// <remarks>
+/// The admin panel sends this by name ("Keep", "Set", "Clear"). Without the
+/// string converter System.Text.Json only accepts the number, so every save
+/// from the Outlook page failed model binding with an empty 400 and the secret
+/// was never stored. Numbers are still accepted.
+/// </remarks>
+[System.Text.Json.Serialization.JsonConverter(
+    typeof(System.Text.Json.Serialization.JsonStringEnumConverter<SecretAction>))]
 public enum SecretAction
 {
     /// <summary>Leave the stored secret alone. The default, and what the UI sends

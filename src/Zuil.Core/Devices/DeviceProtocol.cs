@@ -27,6 +27,12 @@ public enum DeviceCommand : byte
 
     /// <summary>Move the piston to a position, payload one byte 0..100 (%).</summary>
     SetPosition = 0x05,
+
+    /// <summary>
+    /// Calibrate the piston: full-stroke time up and down, payload two bytes
+    /// [upSeconds][downSeconds]. The firmware stores it, so it survives a restart.
+    /// </summary>
+    SetTravelTimes = 0x06,
 }
 
 /// <summary>Response and event codes the firmware may send back.</summary>

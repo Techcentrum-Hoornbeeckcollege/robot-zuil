@@ -6,6 +6,7 @@ import type {
   SubjectVisibility,
 } from '../../api/types';
 import { errorFor, NumberField, SaveActions, SegmentedField } from './fields';
+import { useUnsaved } from './unsaved';
 
 interface Props {
   settings: AdminPrivacySettings;
@@ -27,6 +28,7 @@ export function PrivacySettingsForm({ settings, errors, busy, saved, onSave }: P
   const dirty =
     draft.subjectVisibility !== settings.subjectVisibility ||
     draft.idleTimeoutSeconds !== settings.idleTimeoutSeconds;
+  useUnsaved('privacy', dirty);
 
   return (
     <section className="admin-section">

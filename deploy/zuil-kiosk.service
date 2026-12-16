@@ -1,42 +1,67 @@
 [Unit]
-Description=Robot Zuil kiosk browser
-After=zuil.service graphical.target
+Description=Robot Zuil kiosk screen (Weston kiosk shell + Firefox)
+# A kiosk compositor of its own on tty7, next to the normal desktop: Weston's
+# kiosk shell shows exactly one full-screen app, with no panel, no task
+# switcher, and console switching off (deploy/zuil-kiosk-weston.ini).
+# The only exit is "Kioskmodus afsluiten" in the admin panel, which the
+# backend may do through deploy/50-zuil-kiosk.rules.
+# Not after the desktop (gdm): the kiosk starts as soon as the backend runs,
+# instead of waiting ~40 s for the desktop to finish booting first.
+After=zuil.service systemd-user-sessions.service plymouth-start.service
 Wants=zuil.service
+Conflicts=getty@tty7.service
+After=getty@tty7.service
+# Never give up restarting: a lobby screen must come back on its own.
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
 User=zuil
-# Separate unit from the backend on purpose: Chromium can be restarted (it will
-# leak memory over weeks of uptime) without dropping the backend and its cache.
-Environment=DISPLAY=:0
-Environment=XAUTHORITY=/home/zuil/.Xauthority
+# A real logind session on tty7, so Weston may use the screen and the inputs.
+PAMName=login
+TTYPath=/dev/tty7
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty-fail
+UtmpIdentifier=tty7
+UtmpMode=user
+Environment=XDG_SESSION_TYPE=wayland
+Environment=ZUIL_URL=http://localhost:5000
+# Weston 14's DRM overlay planes crash it after a few minutes on the Pi 5
+# (drm_output_find_plane_for_view: Assertion `fb' failed). Composite everything
+# with the GPU instead; a single full-screen browser loses nothing by it.
+Environment=WESTON_FORCE_RENDERER=1
 
-# Wait for the backend to answer before opening the browser, or the kiosk shows
-# a connection error as its first frame.
+# A stop that was not asked for in the admin panel must not land on the desktop.
+ExecStartPre=+/bin/rm -f /var/lib/zuil/kiosk-exit-requested
+
+# Wait for the backend, or the first frame is a connection error.
 ExecStartPre=/bin/sh -c 'until curl -sf http://localhost:5000/api/health >/dev/null; do sleep 1; done'
 
-# Stop the screen blanking: there is nobody to wiggle the mouse in a lobby.
-ExecStartPre=/usr/bin/xset s off
-ExecStartPre=/usr/bin/xset -dpms
-ExecStartPre=/usr/bin/xset s noblank
+# The boot splash hands the screen over to us instead of to the desktop.
+ExecStartPre=+-/bin/plymouth quit --retain-splash
 
-# --incognito so the previous visitor's name is not recoverable from the browser.
-ExecStart=/usr/bin/chromium-browser \
-  --kiosk \
-  --app=http://localhost:5000 \
-  --incognito \
-  --noerrdialogs \
-  --disable-infobars \
-  --disable-session-crashed-bubble \
-  --disable-pinch \
-  --overscroll-history-navigation=0 \
-  --check-for-update-interval=31536000 \
-  --password-store=basic
+# Show the kiosk console.
+ExecStartPre=+/bin/chvt 7
 
+# Weston starts the browser itself ([autolaunch]) and exits when it ends, so
+# systemd sees a browser crash as the unit ending.
+ExecStart=/usr/bin/weston --backend=drm --shell=kiosk --config=/usr/local/lib/zuil/zuil-kiosk-weston.ini
+
+# The desktop's auto-login may grab the screen later in the boot: take it back.
+ExecStartPost=+/usr/local/lib/zuil/zuil-kiosk-front.sh
+# Up to 60 s for the desktop session plus the 20 s guard (zuil-kiosk-front.sh).
+TimeoutStartSec=240
+
+# Back to the desktop only after "Kioskmodus afsluiten"; a crash stays here.
+ExecStopPost=+/usr/local/lib/zuil/zuil-kiosk-exit.sh
+
+# Browser ended (crash, Ctrl+Q, Ctrl+W): back within two seconds. A page that
+# hangs without ending is caught by the backend's watchdog (no heartbeats).
 Restart=always
-RestartSec=5
+RestartSec=2
 
-# Reliable file logging for diagnostic fallback
 StandardOutput=append:/var/cache/zuil/kiosk.log
 StandardError=append:/var/cache/zuil/kiosk.log
 

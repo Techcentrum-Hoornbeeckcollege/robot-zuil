@@ -121,6 +121,43 @@ public static class DeviceCatalogue
         ],
     };
 
+    /// <summary>
+    /// How long a full stroke takes, so the position estimate matches the real
+    /// pole. Admin only: a visitor has no business recalibrating it.
+    /// </summary>
+    public static readonly DeviceCapability PistonTravelTimes = new()
+    {
+        Key = "pistonTravelTimes",
+        Label = "Looptijd zuiger",
+        Command = DeviceCommand.SetTravelTimes,
+        Hint = "Hoe lang de zuiger erover doet van helemaal onder naar helemaal boven, en "
+            + "terug. Stel dit bij als 100 % niet de bovenkant haalt, of als de lamp onderaan "
+            + "nog rood knippert terwijl de zuil al stilstaat. De ESP32 onthoudt het.",
+        Parameters =
+        [
+            new DeviceParameter
+            {
+                Key = "upSeconds",
+                Label = "Omhoog (volledig)",
+                Minimum = 5,
+                Maximum = 250,
+                Step = 1,
+                Default = 80,
+                Unit = "s",
+            },
+            new DeviceParameter
+            {
+                Key = "downSeconds",
+                Label = "Omlaag (volledig)",
+                Minimum = 5,
+                Maximum = 250,
+                Step = 1,
+                Default = 30,
+                Unit = "s",
+            },
+        ],
+    };
+
     /// <summary>Declaration order is the order the admin screen shows them in.</summary>
     public static readonly IReadOnlyList<DeviceCapability> All =
     [
@@ -128,6 +165,7 @@ public static class DeviceCatalogue
         ShowDirection,
         Clear,
         PistonPosition,
+        PistonTravelTimes,
         ReadEvent,
     ];
 

@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { Eye, EyeOff } from 'lucide-react';
 import { api } from '../../api/client';
 import type {
   AdminFieldError,
@@ -7,6 +8,8 @@ import type {
   AdminTestResult,
 } from '../../api/types';
 import { errorFor, Field, SaveActions, TextField } from './fields';
+import { useUnsaved } from './unsaved';
+import { describeRequestFailure } from './saveFailure';
 
 interface Props {
   settings: AdminGraphSettings;
@@ -31,6 +34,7 @@ export function GraphSettingsForm({ settings, errors, busy, saved, onSave }: Pro
   const [timeZone, setTimeZone] = useState(settings.timeZone);
   const [replacing, setReplacing] = useState(!settings.secretIsSet);
   const [secret, setSecret] = useState('');
+  const [showSecret, setShowSecret] = useState(false);
   const [certificatePath, setCertificatePath] = useState(settings.certificatePath);
   const [certificatePassword, setCertificatePassword] = useState('');
   const [test, setTest] = useState<AdminTestResult | null>(null);
@@ -42,7 +46,21 @@ export function GraphSettingsForm({ settings, errors, busy, saved, onSave }: Pro
     timeZone !== settings.timeZone ||
     certificatePath !== settings.certificatePath ||
     certificatePassword.length > 0 ||
-    (replacing && secret.length > 0);
+    (replacing && secret.trim().length > 0);
+  useUnsaved('graph', dirty);
+
+  const trimmedSecret = secret.trim();
+  const secretWarning = describeSecret(secret);
+
+  // Clear the typed secret only once it is stored. Clearing it on every
+  // press of Opslaan meant typing all ~40 characters again after any error.
+  useEffect(() => {
+    if (saved) {
+      setSecret('');
+      setShowSecret(false);
+      setCertificatePassword('');
+    }
+  }, [saved]);
 
   function save() {
     setTest(null);
@@ -53,14 +71,12 @@ export function GraphSettingsForm({ settings, errors, busy, saved, onSave }: Pro
         timeZone,
         baseUrl: settings.baseUrl,
         certificatePath,
-        secretAction: replacing && secret.length > 0 ? 'Set' : 'Keep',
-        secret: replacing && secret.length > 0 ? secret : undefined,
+        secretAction: replacing && trimmedSecret.length > 0 ? 'Set' : 'Keep',
+        secret: replacing && trimmedSecret.length > 0 ? trimmedSecret : undefined,
         certificatePasswordAction: certificatePassword.length > 0 ? 'Set' : 'Keep',
         certificatePassword: certificatePassword.length > 0 ? certificatePassword : undefined,
       },
     });
-    setSecret('');
-    setCertificatePassword('');
   }
 
   function clearSecret() {
@@ -85,8 +101,11 @@ export function GraphSettingsForm({ settings, errors, busy, saved, onSave }: Pro
     try {
       // Tests what is saved, not what is typed: see GraphConnectionTester.
       setTest(await api.adminTestGraph());
-    } catch {
-      setTest({ ok: false, message: 'De test kon niet worden uitgevoerd.' });
+    } catch (caught) {
+      setTest({
+        ok: false,
+        message: `De test kon niet worden uitgevoerd: ${describeRequestFailure(caught)}`,
+      });
     } finally {
       setTesting(false);
     }
@@ -123,15 +142,38 @@ export function GraphSettingsForm({ settings, errors, busy, saved, onSave }: Pro
           }
         >
           {replacing ? (
-            <input
-              id="graph-secret"
-              className="input"
-              type="password"
-              value={secret}
-              placeholder="Plak de secret uit Entra"
-              autoComplete="new-password"
-              onChange={(e) => setSecret(e.target.value)}
-            />
+            <div className="admin-secret-entry">
+              <div className="admin-secret">
+                <input
+                  id="graph-secret"
+                  className="input"
+                  type={showSecret ? 'text' : 'password'}
+                  value={secret}
+                  placeholder="De Value van de secret uit Entra"
+                  autoComplete="off"
+                  autoCapitalize="off"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  onChange={(e) => setSecret(e.target.value)}
+                />
+                <button
+                  className="button button-secondary"
+                  type="button"
+                  aria-pressed={showSecret}
+                  onClick={() => setShowSecret((v) => !v)}
+                >
+                  {showSecret ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
+                  {showSecret ? 'Verbergen' : 'Tonen'}
+                </button>
+              </div>
+              <p className="admin-field-hint">
+                {trimmedSecret.length} tekens. Een Value uit Entra is meestal 40 tekens en
+                bevat vaak <code>Q~</code>.
+              </p>
+              {secretWarning && !errorFor(errors, 'graph.secret') && (
+                <p className="admin-field-warning">{secretWarning}</p>
+              )}
+            </div>
           ) : (
             <div className="admin-secret">
               <span className="admin-secret-mask">••••••••</span>
@@ -211,4 +253,22 @@ export function GraphSettingsForm({ settings, errors, busy, saved, onSave }: Pro
       )}
     </section>
   );
+}
+
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Mistakes that Entra would only answer with a bare invalid_client. */
+function describeSecret(secret: string): string | null {
+  const trimmed = secret.trim();
+  if (trimmed.length === 0) return null;
+  if (GUID.test(trimmed)) {
+    return 'Dit lijkt de Secret ID (een GUID). Vul de Value in, niet de Secret ID.';
+  }
+  if (/\s/.test(trimmed)) {
+    return 'Er staat een spatie in. Een secret bevat geen spaties.';
+  }
+  if (trimmed !== secret) {
+    return 'Spaties aan het begin of eind worden weggehaald.';
+  }
+  return null;
 }

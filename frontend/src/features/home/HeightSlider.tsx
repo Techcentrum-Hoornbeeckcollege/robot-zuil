@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { api } from '../../api/client';
+import { useDeviceConnected } from '../../hooks/useDeviceConnected';
 
 /** At most one command per this many ms while dragging; the server allows 10/s. */
 const SEND_EVERY_MS = 120;
@@ -12,10 +13,14 @@ const STEP = 10;
  *
  * Live while dragging: the latest value goes out at most every SEND_EVERY_MS,
  * and the final value is always sent when the finger lifts.
+ *
+ * Locked (greyed, no input) while the ESP32 does not answer: a slider that
+ * moves on screen while the column stands still would be lying.
  */
 export function HeightSlider() {
   const [position, setPosition] = useState(0);
-  const [connected, setConnected] = useState<boolean | null>(null);
+  const connected = useDeviceConnected();
+  const locked = connected !== true;
   const [dragging, setDragging] = useState(false);
 
   const track = useRef<HTMLDivElement>(null);
@@ -31,9 +36,8 @@ export function HeightSlider() {
       .then((state) => {
         setPosition(state.position);
         sentValue.current = state.position;
-        setConnected(state.connected);
       })
-      .catch(() => setConnected(false));
+      .catch(() => undefined);
     return () => controller.abort();
   }, []);
 
@@ -47,10 +51,7 @@ export function HeightSlider() {
 
     sentValue.current = value;
     lastSent.current = Date.now();
-    api
-      .setPiston(value)
-      .then((state) => setConnected(state.connected))
-      .catch(() => setConnected(false));
+    void api.setPiston(value).catch(() => undefined);
   }, []);
 
   const queue = useCallback(
@@ -72,18 +73,29 @@ export function HeightSlider() {
     return Math.round(Math.min(1, Math.max(0, ratio)) * 100);
   };
 
+  // A drag in progress when the link drops is ended, not finished.
+  useEffect(() => {
+    if (locked) {
+      setDragging(false);
+      pending.current = null;
+      window.clearTimeout(timer.current);
+      timer.current = undefined;
+    }
+  }, [locked]);
+
   const set = (value: number) => {
+    if (locked) return;
     const clamped = Math.min(100, Math.max(0, value));
     setPosition(clamped);
     queue(clamped);
   };
 
   return (
-    <aside className="height" aria-label="Hoogte">
+    <aside className={locked ? 'height height-locked' : 'height'} aria-label="Hoogte">
       <span className="height-label">Hoogte</span>
       <span className="height-value">{position}%</span>
 
-      <button type="button" className="height-step" aria-label="Hoger" onClick={() => set(position + STEP)}>
+      <button type="button" className="height-step" aria-label="Hoger" disabled={locked} onClick={() => set(position + STEP)}>
         <ChevronUp />
       </button>
 
@@ -95,20 +107,23 @@ export function HeightSlider() {
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={position}
-        tabIndex={0}
+        aria-disabled={locked}
+        tabIndex={locked ? -1 : 0}
         onPointerDown={(e) => {
+          if (locked) return;
           e.currentTarget.setPointerCapture(e.pointerId);
           setDragging(true);
           set(valueAt(e.clientY));
         }}
         onPointerMove={(e) => {
-          if (dragging) {
+          if (dragging && !locked) {
             const value = valueAt(e.clientY);
             setPosition(value);
             queue(value);
           }
         }}
         onPointerUp={(e) => {
+          if (!dragging) return;
           setDragging(false);
           pending.current = valueAt(e.clientY);
           flush();
@@ -122,11 +137,11 @@ export function HeightSlider() {
         <div className="height-knob" style={{ bottom: `${position}%` }} />
       </div>
 
-      <button type="button" className="height-step" aria-label="Lager" onClick={() => set(position - STEP)}>
+      <button type="button" className="height-step" aria-label="Lager" disabled={locked} onClick={() => set(position - STEP)}>
         <ChevronDown />
       </button>
 
-      {connected === false && <span className="height-offline">offline</span>}
+      {connected === false && <span className="height-offline">Geen verbinding</span>}
     </aside>
   );
 }

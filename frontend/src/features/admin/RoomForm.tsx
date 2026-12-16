@@ -9,8 +9,16 @@ interface Props {
   /** Indicator numbers used by the other rooms, which cannot be picked again. */
   takenSignalIds: readonly number[];
   errors: AdminFieldError[];
+  /** Saving (or deleting) is in flight. */
+  busy: boolean;
+  /** Why the last save failed, if it did. */
+  failure: string | null;
   onChange: (room: AdminRoom) => void;
-  onDone: () => void;
+  /** Stores the whole list, this room included. Closes the form only on success. */
+  onSave: () => void;
+  /** Drops the changes to this room (a new room is removed). */
+  onCancel: () => void;
+  /** Removes the room and stores the list straight away. */
   onDelete: () => void;
 }
 
@@ -28,8 +36,11 @@ export function RoomForm({
   isNew,
   takenSignalIds,
   errors,
+  busy,
+  failure,
   onChange,
-  onDone,
+  onSave,
+  onCancel,
   onDelete,
 }: Props) {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -126,24 +137,39 @@ export function RoomForm({
       )}
 
       <div className="admin-actions">
-        <button className="button" type="button" onClick={onDone}>
-          Gereed
+        {/* Saves for real. It used to say "Gereed" and only close the form,
+            leaving the change in a draft that was lost on leaving the page. */}
+        <button className="button" type="button" disabled={busy} onClick={onSave}>
+          {busy ? 'Opslaan…' : 'Opslaan'}
         </button>
 
-        {confirmingDelete ? (
-          <button className="button button-danger" type="button" onClick={onDelete}>
-            Echt verwijderen
-          </button>
-        ) : (
-          <button
-            className="button button-secondary"
-            type="button"
-            onClick={() => setConfirmingDelete(true)}
-          >
-            Verwijderen
-          </button>
-        )}
+        <button className="button button-secondary" type="button" disabled={busy} onClick={onCancel}>
+          Annuleren
+        </button>
+
+        {!isNew &&
+          (confirmingDelete ? (
+            <button
+              className="button button-danger"
+              type="button"
+              disabled={busy}
+              onClick={onDelete}
+            >
+              Echt verwijderen
+            </button>
+          ) : (
+            <button
+              className="button button-secondary"
+              type="button"
+              disabled={busy}
+              onClick={() => setConfirmingDelete(true)}
+            >
+              Verwijderen
+            </button>
+          ))}
       </div>
+
+      {failure && <p className="error">{failure}</p>}
     </div>
   );
 }

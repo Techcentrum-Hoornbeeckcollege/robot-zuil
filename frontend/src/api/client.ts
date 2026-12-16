@@ -2,7 +2,10 @@ import type {
   AdminCredentialUpdate,
   AdminDeviceCapabilities,
   AdminDeviceReply,
+  AdminKioskStatus,
   AdminDiagnostics,
+  AdminLogLevel,
+  AdminLogs,
   AdminRoom,
   AdminSession,
   AdminSettings,
@@ -73,6 +76,25 @@ export const api = {
 
   health(signal?: AbortSignal): Promise<Health> {
     return fetch('/api/health', { signal }).then(json<Health>);
+  },
+
+  /** Whether the ESP32 is answering right now (the backend pings it every 3 s). */
+  deviceStatus(signal?: AbortSignal): Promise<{ connected: boolean }> {
+    return fetch('/api/device/status', { signal }).then(json<{ connected: boolean }>);
+  },
+
+  /** "Still alive" from the kiosk page; the backend restarts a silent kiosk. */
+  kioskHeartbeat(): Promise<void> {
+    return send('/api/kiosk/heartbeat', 'POST').then(empty);
+  },
+
+  adminKiosk(signal?: AbortSignal): Promise<AdminKioskStatus> {
+    return fetch('/api/admin/kiosk', { signal }).then(json<AdminKioskStatus>);
+  },
+
+  /** Leaves kiosk mode: the screen switches to the desktop. */
+  adminKioskExit(): Promise<void> {
+    return send('/api/admin/kiosk/exit', 'POST').then(empty);
   },
 
   clearDevice(): Promise<void> {
@@ -187,5 +209,10 @@ export const api = {
 
   adminDiagnostics(signal?: AbortSignal): Promise<AdminDiagnostics> {
     return fetch('/api/admin/diagnostics', { signal }).then(json<AdminDiagnostics>);
+  },
+
+  adminLogs(after: number, level: AdminLogLevel, signal?: AbortSignal): Promise<AdminLogs> {
+    const query = new URLSearchParams({ after: String(after), level });
+    return fetch(`/api/admin/logs?${query.toString()}`, { signal }).then(json<AdminLogs>);
   },
 };

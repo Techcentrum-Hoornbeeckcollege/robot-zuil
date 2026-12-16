@@ -8,6 +8,7 @@ import { MeetingDirections } from './features/home/MeetingDirections';
 import { useHealth } from './hooks/useHealth';
 import { useIdleReset } from './hooks/useIdleReset';
 import { useKioskConfig } from './hooks/useKioskConfig';
+import { useKioskHeartbeat } from './hooks/useKioskHeartbeat';
 import { useStatusHub } from './hooks/useStatusHub';
 import { holdsVisitorData } from './shell/viewState';
 import type { AdminTab, View } from './shell/viewState';
@@ -16,8 +17,8 @@ import type { AdminTab, View } from './shell/viewState';
  * One page for the whole kiosk: the greeting screen with today's meetings,
  * directions to a meeting, the PIN login and the admin panel.
  *
- * No router. Chromium runs with --app= and --overscroll-history-navigation=0, so
- * there is no address bar, no back button and no gestures.
+ * No router. The kiosk browser runs full-screen without an address bar, back
+ * button or swipe gestures (deploy/zuil-kiosk-user.js).
  */
 export function App() {
   const { config, reload: reloadConfig } = useKioskConfig();
@@ -34,6 +35,7 @@ export function App() {
   }, [reloadConfig]);
 
   useStatusHub({ onCacheUpdated, onSettingsUpdated });
+  useKioskHeartbeat();
 
   const goHome = useCallback(() => setView({ kind: 'home' }), []);
 

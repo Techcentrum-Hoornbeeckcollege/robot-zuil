@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentType } from 'react';
 import {
   Activity,
@@ -23,11 +23,16 @@ import { ADMIN_NAV, adminNavItem } from '../../shell/viewState';
 import type { AdminTab } from '../../shell/viewState';
 import { AccountForm } from './AccountForm';
 import { DeviceScanPanel } from './DeviceScanPanel';
+import { readSaveFailure } from './saveFailure';
+import { UnsavedContext } from './unsaved';
+import type { UnsavedRegistry } from './unsaved';
 import { useAppearance } from './useAppearance';
 import type { Appearance } from './useAppearance';
 import { DeviceSettingsForm } from './DeviceSettingsForm';
 import { DiagnosticsPanel } from './DiagnosticsPanel';
+import { LogPanel } from './LogPanel';
 import { GraphSettingsForm } from './GraphSettingsForm';
+import { KioskPanel } from './KioskPanel';
 import { PrivacySettingsForm } from './PrivacySettingsForm';
 import { RoomsEditor } from './RoomsEditor';
 import { SyncSettingsForm } from './SyncSettingsForm';
@@ -86,11 +91,39 @@ export function AdminPanel({ tab, onTab, onLeave, onChanged }: Props) {
       return !c;
     });
 
-  // Saved/errors belong to the page they were shown on.
+  // Forms with changes that are not stored yet, by key. A ref, not state:
+  // reporting must not re-render the whole panel on every keystroke.
+  const dirtyForms = useRef(new Set<string>());
+  const unsaved = useMemo<UnsavedRegistry>(
+    () => ({
+      report: (key, dirty) => {
+        if (dirty) dirtyForms.current.add(key);
+        else dirtyForms.current.delete(key);
+      },
+    }),
+    [],
+  );
+
+  // What the admin asked for while there were unsaved changes; asked about
+  // first instead of throwing the changes away without a word.
+  const [pending, setPending] = useState<{ kind: 'tab'; tab: AdminTab } | { kind: 'leave' } | null>(
+    null,
+  );
+
+  const settingsLoaded = useRef(false);
+  useEffect(() => {
+    settingsLoaded.current = settings !== null;
+  }, [settings]);
+
+  // Saved/errors belong to the page they were shown on. A failure to load
+  // the settings is shown instead of the panel, so it is not cleared here.
   useEffect(() => {
     setSaved(false);
     setErrors([]);
+    setPending(null);
+    setFailure((previous) => (settingsLoaded.current ? null : previous));
   }, [tab]);
+
 
   useEffect(() => {
     const controller = new AbortController();
@@ -116,6 +149,25 @@ export function AdminPanel({ tab, onTab, onLeave, onChanged }: Props) {
 
   useIdleReset(ADMIN_IDLE_MS, leave);
 
+  const goTo = (next: AdminTab) => {
+    if (next === tab) return;
+    if (dirtyForms.current.size > 0) setPending({ kind: 'tab', tab: next });
+    else onTab(next);
+  };
+
+  const requestLeave = () => {
+    if (dirtyForms.current.size > 0) setPending({ kind: 'leave' });
+    else leave();
+  };
+
+  const discard = () => {
+    const action = pending;
+    dirtyForms.current.clear();
+    setPending(null);
+    if (action?.kind === 'tab') onTab(action.tab);
+    else if (action?.kind === 'leave') leave();
+  };
+
   const save = useCallback(
     async (update: AdminSettingsUpdate) => {
       setBusy(true);
@@ -128,12 +180,12 @@ export function AdminPanel({ tab, onTab, onLeave, onChanged }: Props) {
         setSaved(true);
         onChanged();
       } catch (caught) {
-        if (caught instanceof ApiError && caught.status === 400) {
-          setErrors(parseErrors(caught.body));
-        } else if (caught instanceof ApiError && caught.status === 401) {
+        if (caught instanceof ApiError && caught.status === 401) {
           setExpired(true);
         } else {
-          setFailure('Opslaan is niet gelukt.');
+          const result = readSaveFailure(caught);
+          setErrors(result.errors);
+          setFailure(result.message);
         }
       } finally {
         setBusy(false);
@@ -195,7 +247,7 @@ export function AdminPanel({ tab, onTab, onLeave, onChanged }: Props) {
                     type="button"
                     title={item.label}
                     className={item.id === tab ? 'sidebar-item sidebar-item-active' : 'sidebar-item'}
-                    onClick={() => onTab(item.id)}
+                    onClick={() => goTo(item.id)}
                   >
                     <Icon className="icon" />
                     <span className="sidebar-label">{item.label}</span>
@@ -224,7 +276,7 @@ export function AdminPanel({ tab, onTab, onLeave, onChanged }: Props) {
             ))}
           </div>
 
-          <button type="button" className="sidebar-item sidebar-user" onClick={leave}>
+          <button type="button" className="sidebar-item sidebar-user" onClick={requestLeave}>
             <span className="avatar">{settings.username.slice(0, 2).toUpperCase()}</span>
             <span className="sidebar-label sidebar-user-text">
               <strong>{settings.username}</strong>
@@ -250,12 +302,30 @@ export function AdminPanel({ tab, onTab, onLeave, onChanged }: Props) {
             <ChevronRight />
             <span className="breadcrumb-current">{current.label}</span>
           </nav>
-          <button type="button" className="btn btn-outline content-exit" onClick={leave}>
+          <button type="button" className="btn btn-outline content-exit" onClick={requestLeave}>
             <LogOut /> Terug naar start
           </button>
         </header>
 
+        <UnsavedContext.Provider value={unsaved}>
         <div className="page">
+          {pending && (
+            <div className="warning admin-unsaved" role="alertdialog">
+              <p>
+                Je hebt wijzigingen op deze pagina die nog niet zijn opgeslagen. Druk op{' '}
+                <strong>Opslaan</strong> om ze te bewaren.
+              </p>
+              <div className="admin-actions">
+                <button className="button" type="button" onClick={() => setPending(null)}>
+                  Blijven
+                </button>
+                <button className="button button-danger" type="button" onClick={discard}>
+                  Wijzigingen weggooien
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="page-heading">
             <h1>{current.label}</h1>
             <p>{current.description}</p>
@@ -294,7 +364,7 @@ export function AdminPanel({ tab, onTab, onLeave, onChanged }: Props) {
 
           {tab === 'rooms' && (
             <RoomsEditor
-              key={JSON.stringify(settings.rooms)}
+              key="rooms"
               rooms={settings.rooms}
               onSaved={roomsSaved}
             />
@@ -348,30 +418,22 @@ export function AdminPanel({ tab, onTab, onLeave, onChanged }: Props) {
                 saved={saved}
                 onSave={save}
               />
+              <h2 className="section-title">Kioskmodus</h2>
+              <KioskPanel />
             </>
           )}
 
-          {tab === 'diagnostics' && <DiagnosticsPanel />}
+          {tab === 'diagnostics' && (
+            <>
+              <DiagnosticsPanel />
+              <LogPanel />
+            </>
+          )}
         </div>
+        </UnsavedContext.Provider>
       </div>
 
       <OnScreenKeyboard scope={root} />
     </div>
   );
-}
-
-function parseErrors(body: string): AdminFieldError[] {
-  try {
-    const parsed: unknown = JSON.parse(body);
-    if (typeof parsed === 'object' && parsed !== null && 'errors' in parsed) {
-      const errors = (parsed as { errors: unknown }).errors;
-      if (Array.isArray(errors)) {
-        return errors as AdminFieldError[];
-      }
-    }
-  } catch {
-    // Fall through: a generic failure is shown instead.
-  }
-
-  return [];
 }

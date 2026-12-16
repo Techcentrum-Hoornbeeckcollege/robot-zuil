@@ -7,6 +7,7 @@ import type {
   AdminSettingsUpdate,
 } from '../../api/types';
 import { errorFor, Field, NumberField, SaveActions, TextField, ToggleField } from './fields';
+import { useUnsaved } from './unsaved';
 
 interface Props {
   security: AdminSecuritySettings;
@@ -43,6 +44,7 @@ export function SystemSettingsForm({
     port !== network.port ||
     draftBrowser.launchBrowser !== browser.launchBrowser ||
     draftBrowser.browserPath !== browser.browserPath;
+  useUnsaved('system', dirty);
 
   return (
     <section className="admin-section">

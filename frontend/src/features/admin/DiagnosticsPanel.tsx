@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../api/client';
 import type { AdminDiagnostics, HealthLevel } from '../../api/types';
+import { describeRequestFailure } from './saveFailure';
 
 /** Short enough that a maintainer standing at the kiosk sees it recover. */
 const REFRESH_MS = 5000;
@@ -58,8 +59,8 @@ export function DiagnosticsPanel() {
     try {
       await api.adminRequestUpdate();
       setUpdateMessage('De update is gestart. De zuil wordt zo opnieuw opgestart.');
-    } catch {
-      setUpdateMessage('De update kon niet worden gestart.');
+    } catch (caught) {
+      setUpdateMessage(`De update kon niet worden gestart: ${describeRequestFailure(caught)}`);
     } finally {
       setUpdateBusy(false);
     }

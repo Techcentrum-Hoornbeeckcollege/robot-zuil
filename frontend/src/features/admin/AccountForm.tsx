@@ -1,9 +1,11 @@
 import { useState } from 'react';
 
 const digits = (value: string) => value.replace(/\D/g, '').slice(0, 8);
-import { api, ApiError } from '../../api/client';
+import { api } from '../../api/client';
+import { readSaveFailure } from './saveFailure';
 import type { AdminFieldError } from '../../api/types';
 import { errorFor, SaveActions, TextField } from './fields';
+import { useUnsaved } from './unsaved';
 
 interface Props {
   username: string;
@@ -30,6 +32,7 @@ export function AccountForm({ username, credentialsAreDefault, onChanged }: Prop
   const mismatch = repeat.length > 0 && newPassword !== repeat;
   const dirty =
     currentPassword.length > 0 && newPassword.length > 0 && !mismatch;
+  useUnsaved('account', dirty);
 
   async function save() {
     setBusy(true);
@@ -45,11 +48,9 @@ export function AccountForm({ username, credentialsAreDefault, onChanged }: Prop
 
       onChanged();
     } catch (caught) {
-      if (caught instanceof ApiError && caught.status === 400) {
-        setErrors(parseErrors(caught.body));
-      } else {
-        setFailure('Opslaan is niet gelukt.');
-      }
+      const result = readSaveFailure(caught);
+      setErrors(result.errors);
+      setFailure(result.message);
     } finally {
       setBusy(false);
       setCurrentPassword('');
@@ -109,20 +110,4 @@ export function AccountForm({ username, credentialsAreDefault, onChanged }: Prop
       {failure && <p className="error">{failure}</p>}
     </section>
   );
-}
-
-function parseErrors(body: string): AdminFieldError[] {
-  try {
-    const parsed: unknown = JSON.parse(body);
-    if (typeof parsed === 'object' && parsed !== null && 'errors' in parsed) {
-      const errors = (parsed as { errors: unknown }).errors;
-      if (Array.isArray(errors)) {
-        return errors as AdminFieldError[];
-      }
-    }
-  } catch {
-    // Fall through: a generic failure is shown instead.
-  }
-
-  return [];
 }
