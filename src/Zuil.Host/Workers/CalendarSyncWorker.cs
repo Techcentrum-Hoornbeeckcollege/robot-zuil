@@ -178,6 +178,9 @@ public sealed class CalendarSyncWorker : BackgroundService
     /// </summary>
     private static string Describe(Exception ex) => ex switch
     {
+        GraphAuthenticationException { FromEarlierAttempt: true } auth =>
+            $"Outlook weigerde de inloggegevens ({auth.ErrorCode}). Er wordt niet opnieuw "
+            + "geprobeerd tot er nieuwe gegevens zijn opgeslagen.",
         GraphAuthenticationException auth => auth.Message,
         GraphRequestException => "Outlook gaf een foutmelding op het ophalen van een agenda.",
         HttpRequestException => "Geen verbinding met Outlook.",

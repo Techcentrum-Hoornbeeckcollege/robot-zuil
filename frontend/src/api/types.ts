@@ -310,3 +310,60 @@ export interface AdminDeviceReply {
   roundTripMs: number | null;
   attempts: number | null;
 }
+
+// --- Piston and i2c -------------------------------------------------------
+
+export interface PistonState {
+  position: number;
+  connected: boolean;
+  ok: boolean;
+}
+
+export interface I2cBusReport {
+  busId: number;
+  addresses: number[];
+  pingAddresses: number[];
+  error: string | null;
+}
+
+export interface I2cSoftwareProbe {
+  attempted: boolean;
+  normalAddresses: number[];
+  swappedAddresses: number[];
+  lineLevels: string | null;
+  error: string | null;
+}
+
+export interface I2cScanReport {
+  buses: I2cBusReport[];
+  software: I2cSoftwareProbe;
+  found: { busId: number; address: number } | null;
+  suggestSwap: boolean;
+  verdict: string;
+  log: string[];
+}
+
+export type AdminLogLevel = 'Trace' | 'Debug' | 'Information' | 'Warning' | 'Error' | 'Critical';
+
+export interface AdminLogEntry {
+  id: number;
+  time: string;
+  level: AdminLogLevel;
+  category: string;
+  message: string;
+  exception: string | null;
+}
+
+export interface AdminLogs {
+  entries: AdminLogEntry[];
+  capacity: number;
+}
+
+/** GET /api/admin/kiosk: the kiosk screen as systemd sees it. */
+export interface AdminKioskStatus {
+  /** False on a machine without the zuil-kiosk unit (a laptop, dev mode). */
+  installed: boolean;
+  active: boolean;
+  activeState: string | null;
+  lastHeartbeat: string | null;
+}

@@ -1,0 +1,26 @@
+// Installed to /etc/polkit-1/rules.d/ by scripts/installzuil.sh.
+//
+// The backend (user zuil) may start, stop and restart the kiosk screen, and
+// nothing else: that is how "Kioskmodus afsluiten" and the watchdog work.
+// A local administrator at the desktop may start it again without a password
+// (the "Kiosk starten" icon).
+polkit.addRule(function (action, subject) {
+  if (action.id !== "org.freedesktop.systemd1.manage-units" ||
+      action.lookup("unit") !== "zuil-kiosk.service") {
+    return polkit.Result.NOT_HANDLED;
+  }
+
+  var verb = action.lookup("verb");
+
+  if (subject.user === "zuil" &&
+      (verb === "start" || verb === "stop" || verb === "restart")) {
+    return polkit.Result.YES;
+  }
+
+  if (verb === "start" && subject.local && subject.active &&
+      (subject.isInGroup("sudo") || subject.isInGroup("admin"))) {
+    return polkit.Result.YES;
+  }
+
+  return polkit.Result.NOT_HANDLED;
+});

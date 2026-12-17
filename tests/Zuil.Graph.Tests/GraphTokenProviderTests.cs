@@ -114,6 +114,86 @@ public class GraphTokenProviderTests
             () => provider.GetAccessTokenAsync(CancellationToken.None));
     }
 
+    // --- Refused credentials -------------------------------------------------
+
+    /// <summary>
+    /// A wrong secret must not be presented to the school's tenant every sync
+    /// interval for the life of the kiosk.
+    /// </summary>
+    [Fact]
+    public async Task Does_not_ask_Entra_again_after_the_credentials_were_refused()
+    {
+        var calls = 0;
+        var provider = Refusing("invalid_client", () => calls++);
+
+        var first = await Assert.ThrowsAsync<GraphAuthenticationException>(
+            () => provider.GetAccessTokenAsync(CancellationToken.None));
+        var second = await Assert.ThrowsAsync<GraphAuthenticationException>(
+            () => provider.GetAccessTokenAsync(CancellationToken.None));
+
+        Assert.Equal(1, calls);
+        Assert.False(first.FromEarlierAttempt);
+        Assert.True(second.FromEarlierAttempt);
+        Assert.Equal("invalid_client", second.ErrorCode);
+    }
+
+    [Fact]
+    public async Task Asks_again_once_settings_are_saved()
+    {
+        var calls = 0;
+        var provider = Refusing("invalid_client", () => calls++);
+
+        await Assert.ThrowsAsync<GraphAuthenticationException>(
+            () => provider.GetAccessTokenAsync(CancellationToken.None));
+        provider.Invalidate();
+        await Assert.ThrowsAsync<GraphAuthenticationException>(
+            () => provider.GetAccessTokenAsync(CancellationToken.None));
+
+        Assert.Equal(2, calls);
+    }
+
+    [Fact]
+    public async Task Asks_again_with_different_credentials()
+    {
+        var calls = 0;
+        var credentials = new StubCredentials { Credentials = Complete() };
+        var provider = Refusing("invalid_client", () => calls++, credentials);
+
+        await Assert.ThrowsAsync<GraphAuthenticationException>(
+            () => provider.GetAccessTokenAsync(CancellationToken.None));
+        credentials.Credentials = Complete(secret: "another-secret");
+        await Assert.ThrowsAsync<GraphAuthenticationException>(
+            () => provider.GetAccessTokenAsync(CancellationToken.None));
+
+        Assert.Equal(2, calls);
+    }
+
+    [Fact]
+    public async Task Keeps_trying_after_a_temporary_failure()
+    {
+        var calls = 0;
+        var provider = Refusing("temporarily_unavailable", () => calls++);
+
+        await Assert.ThrowsAsync<GraphAuthenticationException>(
+            () => provider.GetAccessTokenAsync(CancellationToken.None));
+        var second = await Assert.ThrowsAsync<GraphAuthenticationException>(
+            () => provider.GetAccessTokenAsync(CancellationToken.None));
+
+        Assert.Equal(2, calls);
+        Assert.False(second.FromEarlierAttempt);
+    }
+
+    private static GraphTokenProvider Refusing(
+        string errorCode, Action onCall, StubCredentials? credentials = null) =>
+        new(
+            credentials ?? new StubCredentials { Credentials = Complete() },
+            NullLogger<GraphTokenProvider>.Instance,
+            (_, _) =>
+            {
+                onCall();
+                throw new Microsoft.Identity.Client.MsalServiceException(errorCode, "refused");
+            });
+
     // --- IsComplete ---------------------------------------------------------
 
     [Fact]

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Kiosk starten
+Comment=Zet het zuilscherm weer in kioskmodus
+Exec=systemctl start zuil-kiosk.service
+Icon=video-display
+Terminal=false
+Categories=System;

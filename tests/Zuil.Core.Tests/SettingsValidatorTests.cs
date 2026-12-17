@@ -192,6 +192,22 @@ public class SettingsValidatorTests
     public void Rejects_a_blank_secret(string secret) =>
         Assert.NotNull(SettingsValidator.ValidateSecret(secret));
 
+    /// <summary>
+    /// The Secret ID sits next to the Value in Entra and is refused as a bare
+    /// invalid_client, so it is caught here with a message that says why.
+    /// </summary>
+    [Fact]
+    public void Rejects_the_secret_id_instead_of_the_value()
+    {
+        var error = SettingsValidator.ValidateSecret("3f2b8c1e-9a4d-4e6f-8b7a-1c2d3e4f5a6b");
+        Assert.NotNull(error);
+        Assert.Contains("Secret ID", error!.Message);
+    }
+
+    [Fact]
+    public void Rejects_a_secret_with_a_space_inside() =>
+        Assert.NotNull(SettingsValidator.ValidateSecret("abc8Q~def ghi"));
+
     [Fact]
     public void Accepts_a_real_looking_secret() =>
         Assert.Null(SettingsValidator.ValidateSecret("abc~1Zq.def-GHI_jkl234"));

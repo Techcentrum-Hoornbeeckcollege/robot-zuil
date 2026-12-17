@@ -67,10 +67,7 @@ public sealed class GraphConnectionTester
         {
             // The code is genuinely useful to an administrator — AADSTS7000215
             // is "wrong secret" — and carries nothing sensitive.
-            return new GraphTestResult(
-                false,
-                $"Inloggen bij Entra is mislukt ({ex.ErrorCode}). Controleer de tenant, "
-                + "de client-id en de secret.");
+            return new GraphTestResult(false, DescribeRejection(ex));
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
@@ -78,6 +75,31 @@ public sealed class GraphConnectionTester
             return new GraphTestResult(
                 false, "Geen verbinding met Outlook. Controleer het netwerk van dit apparaat.");
         }
+    }
+
+    /// <summary>What a refusal means, in words an administrator can act on.</summary>
+    internal static string DescribeRejection(GraphAuthenticationException ex)
+    {
+        var hint = ex.ErrorCode.ToLowerInvariant() switch
+        {
+            "invalid_client" =>
+                "De secret wordt niet geaccepteerd: verkeerd overgenomen, verlopen, of hij hoort bij "
+                + "een andere app-registratie dan deze client-id. Gebruik de Value, niet de Secret ID.",
+            "unauthorized_client" =>
+                "Deze client-id (Application ID) is niet bekend in deze tenant.",
+            "invalid_request" =>
+                "Controleer de tenant-id (Directory ID) en de client-id.",
+            _ => "Controleer de tenant, de client-id en de secret.",
+        };
+
+        if (ex.FromEarlierAttempt)
+        {
+            return $"Entra heeft deze gegevens eerder geweigerd ({ex.ErrorCode}). De zuil probeert "
+                + $"het niet opnieuw tot je nieuwe gegevens opslaat. {hint} Een net aangemaakte "
+                + "secret kan een paar minuten nodig hebben voordat hij werkt.";
+        }
+
+        return $"Inloggen bij Entra is mislukt ({ex.ErrorCode}). {hint}";
     }
 
     private async Task<GraphTestResult> ProbeAsync(
@@ -88,7 +110,7 @@ public sealed class GraphConnectionTester
 
         var url =
             $"{graph.BaseUrl}/users/{Uri.EscapeDataString(room.Mailbox)}/calendarView" +
-            $"?startDateTime={from:o}&endDateTime={to:o}" +
+            $"?{GraphQuery.CalendarWindow(from, to)}" +
             "&$select=id&$top=1";
 
         using var request = new HttpRequestMessage(HttpMethod.Get, url);

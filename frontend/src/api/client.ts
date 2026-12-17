@@ -2,13 +2,18 @@ import type {
   AdminCredentialUpdate,
   AdminDeviceCapabilities,
   AdminDeviceReply,
+  AdminKioskStatus,
   AdminDiagnostics,
+  AdminLogLevel,
+  AdminLogs,
   AdminRoom,
   AdminSession,
   AdminSettings,
   AdminSettingsUpdate,
   AdminTestResult,
   Health,
+  I2cScanReport,
+  PistonState,
   KioskConfig,
   RoomAgendasResponse,
   RoomSummary,
@@ -73,8 +78,40 @@ export const api = {
     return fetch('/api/health', { signal }).then(json<Health>);
   },
 
+  /** Whether the ESP32 is answering right now (the backend pings it every 3 s). */
+  deviceStatus(signal?: AbortSignal): Promise<{ connected: boolean }> {
+    return fetch('/api/device/status', { signal }).then(json<{ connected: boolean }>);
+  },
+
+  /** "Still alive" from the kiosk page; the backend restarts a silent kiosk. */
+  kioskHeartbeat(): Promise<void> {
+    return send('/api/kiosk/heartbeat', 'POST').then(empty);
+  },
+
+  adminKiosk(signal?: AbortSignal): Promise<AdminKioskStatus> {
+    return fetch('/api/admin/kiosk', { signal }).then(json<AdminKioskStatus>);
+  },
+
+  /** Leaves kiosk mode: the screen switches to the desktop. */
+  adminKioskExit(): Promise<void> {
+    return send('/api/admin/kiosk/exit', 'POST').then(empty);
+  },
+
   clearDevice(): Promise<void> {
     return fetch('/api/device/clear', { method: 'POST' }).then(() => undefined);
+  },
+
+  piston(signal?: AbortSignal): Promise<PistonState> {
+    return fetch('/api/device/piston', { signal }).then(json<PistonState>);
+  },
+
+  setPiston(position: number, signal?: AbortSignal): Promise<PistonState> {
+    return send('/api/device/piston', 'POST', { position }, signal).then(json<PistonState>);
+  },
+
+  /** Lights the room's indicator on the column and returns nothing useful here. */
+  roomSchedule(roomId: string): Promise<void> {
+    return fetch(`/api/rooms/${encodeURIComponent(roomId)}/schedule`).then(() => undefined);
   },
 
   // --- Agenda -------------------------------------------------------------
@@ -100,8 +137,9 @@ export const api = {
     return fetch('/api/admin/session', { signal }).then(json<AdminSession>);
   },
 
-  adminLogin(username: string, password: string, signal?: AbortSignal): Promise<AdminSession> {
-    return send('/api/admin/session', 'POST', { username, password }, signal)
+  /** PIN only: the server fills in the single admin account's username. */
+  adminLogin(pin: string, signal?: AbortSignal): Promise<AdminSession> {
+    return send('/api/admin/session', 'POST', { password: pin }, signal)
       .then(json<AdminSession>);
   },
 
@@ -151,6 +189,16 @@ export const api = {
       .then(json<AdminDeviceReply>);
   },
 
+  /** Every bus, address and wiring; slow (several seconds). */
+  adminScanI2c(signal?: AbortSignal): Promise<I2cScanReport> {
+    return send('/api/admin/device/scan', 'POST', {}, signal).then(json<I2cScanReport>);
+  },
+
+  async adminLastScan(signal?: AbortSignal): Promise<I2cScanReport | null> {
+    const response = await fetch('/api/admin/device/scan', { signal });
+    return response.status === 204 ? null : json<I2cScanReport>(response);
+  },
+
   adminSyncNow(): Promise<void> {
     return send('/api/admin/sync/now', 'POST', {}).then(empty);
   },
@@ -161,5 +209,10 @@ export const api = {
 
   adminDiagnostics(signal?: AbortSignal): Promise<AdminDiagnostics> {
     return fetch('/api/admin/diagnostics', { signal }).then(json<AdminDiagnostics>);
+  },
+
+  adminLogs(after: number, level: AdminLogLevel, signal?: AbortSignal): Promise<AdminLogs> {
+    const query = new URLSearchParams({ after: String(after), level });
+    return fetch(`/api/admin/logs?${query.toString()}`, { signal }).then(json<AdminLogs>);
   },
 };

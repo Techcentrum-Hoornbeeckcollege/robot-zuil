@@ -52,7 +52,7 @@ public sealed class CalendarViewClient : ICalendarSource
         // over the wire at all — to the minimum the kiosk renders.
         var url =
             $"{graph.BaseUrl}/users/{Uri.EscapeDataString(room.Mailbox)}/calendarView" +
-            $"?startDateTime={from:o}&endDateTime={to:o}" +
+            $"?{GraphQuery.CalendarWindow(from, to)}" +
             "&$select=id,subject,start,end,isCancelled,attendees" +
             "&$orderby=start/dateTime" +
             "&$top=100";

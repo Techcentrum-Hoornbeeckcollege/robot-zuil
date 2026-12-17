@@ -99,6 +99,7 @@ public class PasswordHasherTests
     public void Default_credentials_are_what_the_installer_documents()
     {
         Assert.Equal("admin", AdminCredential.DefaultUsername);
-        Assert.Equal("password", AdminCredential.DefaultPassword);
+        Assert.Equal("1234", AdminCredential.DefaultPassword);
+        Assert.True(AdminCredential.IsValidPin(AdminCredential.DefaultPassword));
     }
 }

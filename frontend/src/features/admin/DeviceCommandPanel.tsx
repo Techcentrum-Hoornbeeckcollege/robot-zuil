@@ -6,6 +6,7 @@ import type {
   AdminDeviceReply,
 } from '../../api/types';
 import { Field, NumberField, SegmentedField, SliderField, ToggleField } from './fields';
+import { describeRequestFailure } from './saveFailure';
 
 /**
  * Sends device commands from the admin screen.
@@ -51,12 +52,12 @@ export function DeviceCommandPanel() {
         values[capability.key] ?? {},
       );
       setReplies((previous) => ({ ...previous, [capability.key]: reply }));
-    } catch {
+    } catch (caught) {
       setReplies((previous) => ({
         ...previous,
         [capability.key]: {
           ok: false,
-          message: 'Het commando kon niet worden verstuurd.',
+          message: `Het commando kon niet worden verstuurd: ${describeRequestFailure(caught)}`,
           response: null,
           payload: null,
           roundTripMs: null,

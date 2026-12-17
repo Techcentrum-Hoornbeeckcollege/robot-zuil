@@ -1,7 +1,11 @@
 import { useState } from 'react';
-import { api, ApiError } from '../../api/client';
+
+const digits = (value: string) => value.replace(/\D/g, '').slice(0, 8);
+import { api } from '../../api/client';
+import { readSaveFailure } from './saveFailure';
 import type { AdminFieldError } from '../../api/types';
 import { errorFor, SaveActions, TextField } from './fields';
+import { useUnsaved } from './unsaved';
 
 interface Props {
   username: string;
@@ -11,14 +15,13 @@ interface Props {
 }
 
 /**
- * Changing the admin username and password.
+ * Changing the admin PIN.
  *
  * Separate from the settings tabs because it needs the current password and
  * because a password is not a setting — nothing here goes through the settings
  * PUT.
  */
 export function AccountForm({ username, credentialsAreDefault, onChanged }: Props) {
-  const [name, setName] = useState(username);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [repeat, setRepeat] = useState('');
@@ -29,6 +32,7 @@ export function AccountForm({ username, credentialsAreDefault, onChanged }: Prop
   const mismatch = repeat.length > 0 && newPassword !== repeat;
   const dirty =
     currentPassword.length > 0 && newPassword.length > 0 && !mismatch;
+  useUnsaved('account', dirty);
 
   async function save() {
     setBusy(true);
@@ -37,18 +41,16 @@ export function AccountForm({ username, credentialsAreDefault, onChanged }: Prop
 
     try {
       await api.adminSaveCredentials({
-        username: name,
+        username: username,
         currentPassword,
         newPassword,
       });
 
       onChanged();
     } catch (caught) {
-      if (caught instanceof ApiError && caught.status === 400) {
-        setErrors(parseErrors(caught.body));
-      } else {
-        setFailure('Opslaan is niet gelukt.');
-      }
+      const result = readSaveFailure(caught);
+      setErrors(result.errors);
+      setFailure(result.message);
     } finally {
       setBusy(false);
       setCurrentPassword('');
@@ -61,46 +63,41 @@ export function AccountForm({ username, credentialsAreDefault, onChanged }: Prop
     <section className="admin-section">
       {credentialsAreDefault && (
         <p className="warning">
-          Dit apparaat gebruikt nog de standaardgegevens. Iedereen die dit project
-          kent, kan hier dus binnen. Stel nu een eigen wachtwoord in.
+          Dit apparaat gebruikt nog de standaardpincode. Iedereen die dit project
+          kent, kan hier dus binnen met pincode 1234. Stel nu een eigen pincode in.
         </p>
       )}
 
       <TextField
-        id="account-username"
-        label="Gebruikersnaam"
-        value={name}
-        onChange={setName}
-        error={errorFor(errors, 'username')}
-      />
-
-      <TextField
         id="account-current"
-        label="Huidig wachtwoord"
+        label="Huidige pincode"
         type="password"
+        inputMode="numeric"
         value={currentPassword}
-        onChange={setCurrentPassword}
-        hint="Ook nodig als u alleen de gebruikersnaam wijzigt: een onbeheerd open scherm mag geen manier zijn om het account over te nemen."
+        onChange={(v) => setCurrentPassword(digits(v))}
+        hint="Nodig om de pincode te wijzigen: een onbeheerd open scherm mag geen manier zijn om het beheer over te nemen."
         error={errorFor(errors, 'currentPassword')}
       />
 
       <TextField
         id="account-new"
-        label="Nieuw wachtwoord"
+        label="Nieuwe pincode"
         type="password"
+        inputMode="numeric"
         value={newPassword}
-        onChange={setNewPassword}
-        hint="Minstens 8 tekens."
+        onChange={(v) => setNewPassword(digits(v))}
+        hint="4 tot 8 cijfers. Niet 1234."
         error={errorFor(errors, 'newPassword')}
       />
 
       <TextField
         id="account-repeat"
-        label="Herhaal nieuw wachtwoord"
+        label="Herhaal nieuwe pincode"
         type="password"
+        inputMode="numeric"
         value={repeat}
-        onChange={setRepeat}
-        error={mismatch ? 'De wachtwoorden zijn niet gelijk.' : undefined}
+        onChange={(v) => setRepeat(digits(v))}
+        error={mismatch ? 'De pincodes zijn niet gelijk.' : undefined}
       />
 
       <SaveActions busy={busy} dirty={dirty} saved={false} onSave={save} />
@@ -113,20 +110,4 @@ export function AccountForm({ username, credentialsAreDefault, onChanged }: Prop
       {failure && <p className="error">{failure}</p>}
     </section>
   );
-}
-
-function parseErrors(body: string): AdminFieldError[] {
-  try {
-    const parsed: unknown = JSON.parse(body);
-    if (typeof parsed === 'object' && parsed !== null && 'errors' in parsed) {
-      const errors = (parsed as { errors: unknown }).errors;
-      if (Array.isArray(errors)) {
-        return errors as AdminFieldError[];
-      }
-    }
-  } catch {
-    // Fall through: a generic failure is shown instead.
-  }
-
-  return [];
 }

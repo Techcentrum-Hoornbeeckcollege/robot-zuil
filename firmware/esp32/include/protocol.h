@@ -26,6 +26,8 @@
 #define ZUIL_CMD_SHOW_DIRECTION 0x02  // payload: [signalId]
 #define ZUIL_CMD_CLEAR 0x03
 #define ZUIL_CMD_READ_EVENT 0x04
+#define ZUIL_CMD_SET_POSITION 0x05  // payload: [position 0..100]
+#define ZUIL_CMD_SET_TRAVEL_TIMES 0x06  // payload: [upSeconds][downSeconds]
 
 // Device -> host
 #define ZUIL_RSP_PONG 0x81

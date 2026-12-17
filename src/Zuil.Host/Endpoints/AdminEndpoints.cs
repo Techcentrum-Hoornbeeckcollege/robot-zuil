@@ -7,6 +7,7 @@ using Zuil.Core.Models;
 using Zuil.Core.Settings;
 using Zuil.Graph;
 using Zuil.Host.Admin;
+using Zuil.Host.Device;
 using Zuil.Host.Hubs;
 using Zuil.Host.Workers;
 
@@ -99,9 +100,12 @@ public static class AdminEndpoints
             // Verify the password even when the username is wrong, so the two
             // failures cost the same and the endpoint does not become a way to
             // enumerate usernames.
+            // The kiosk logs in with a PIN only; the username is optional and,
+            // when sent, must still match.
             var usernameMatches = credential is not null
-                && string.Equals(
-                    request.Username?.Trim(), credential.Username, StringComparison.OrdinalIgnoreCase);
+                && (string.IsNullOrWhiteSpace(request.Username)
+                    || string.Equals(
+                        request.Username.Trim(), credential.Username, StringComparison.OrdinalIgnoreCase));
             var passwordMatches = credential is not null
                 && PasswordHasher.Verify(request.Password ?? "", credential.PasswordHash);
 
@@ -119,7 +123,7 @@ public static class AdminEndpoints
 
                 // One message for both, so it says nothing about which was wrong.
                 return Results.Json(
-                    new AdminErrorResponse("Onjuiste gebruikersnaam of wachtwoord."),
+                    new AdminErrorResponse("Onjuiste pincode."),
                     statusCode: StatusCodes.Status401Unauthorized);
             }
 
@@ -190,9 +194,14 @@ public static class AdminEndpoints
             // settings record at all.
             FieldError? secretError = null;
             var action = request.Graph?.SecretAction ?? SecretAction.Keep;
+
+            // A secret never has leading or trailing whitespace, but a paste
+            // often brings some along, and Entra then refuses it as
+            // invalid_client with nothing on screen to show why.
+            var secret = request.Graph?.Secret?.Trim() ?? "";
             if (action == SecretAction.Set)
             {
-                secretError = SettingsValidator.ValidateSecret(request.Graph?.Secret ?? "");
+                secretError = SettingsValidator.ValidateSecret(secret);
             }
 
             if (errors.Count > 0 || secretError is not null)
@@ -212,7 +221,7 @@ public static class AdminEndpoints
             switch (action)
             {
                 case SecretAction.Set:
-                    await store.SetGraphSecretAsync(request.Graph!.Secret, ct);
+                    await store.SetGraphSecretAsync(secret, ct);
                     break;
                 case SecretAction.Clear:
                     await store.SetGraphSecretAsync(null, ct);
@@ -283,10 +292,13 @@ public static class AdminEndpoints
                 await Task.Delay(TimeSpan.FromMilliseconds(250), ct);
 
                 return Results.BadRequest(new AdminValidationResponse(
-                    [new AdminFieldError("currentPassword", "Huidig wachtwoord klopt niet.")]));
+                    [new AdminFieldError("currentPassword", "Huidige pincode klopt niet.")]));
             }
 
-            var username = (request.Username ?? "").Trim();
+            // The username is kept unless one is sent: the kiosk only asks for a PIN.
+            var username = string.IsNullOrWhiteSpace(request.Username)
+                ? current.Username
+                : request.Username.Trim();
             var errors = new List<AdminFieldError>();
 
             if (username.Length < 3)
@@ -295,16 +307,17 @@ public static class AdminEndpoints
                     "username", "Gebruikersnaam moet minstens 3 tekens zijn."));
             }
 
-            if ((request.NewPassword ?? "").Length < 8)
+            if (!AdminCredential.IsValidPin(request.NewPassword))
             {
                 errors.Add(new AdminFieldError(
-                    "newPassword", "Wachtwoord moet minstens 8 tekens zijn."));
+                    "newPassword",
+                    $"Pincode moet {AdminCredential.MinPinLength} tot {AdminCredential.MaxPinLength} cijfers zijn."));
             }
             else if (string.Equals(
                 request.NewPassword, AdminCredential.DefaultPassword, StringComparison.Ordinal))
             {
                 errors.Add(new AdminFieldError(
-                    "newPassword", "Kies iets anders dan het standaardwachtwoord."));
+                    "newPassword", "Kies een andere pincode dan de standaard (1234)."));
             }
 
             if (errors.Count > 0)
@@ -471,10 +484,36 @@ public static class AdminEndpoints
                     reply.Attempts));
         });
 
+        // Tries every bus, every address, and a software test with the wires both
+        // ways round. Adopts whatever answers PING. See I2cScanner.
+        admin.MapPost("/device/scan", async (
+            I2cConnectionService connection,
+            CancellationToken ct) =>
+            Results.Ok(await connection.ScanAsync(allowSoftwareProbe: true, ct)));
+
+        admin.MapGet("/device/scan", (I2cConnectionService connection) =>
+            connection.LastReport is { } report ? Results.Ok(report) : Results.NoContent());
+
         admin.MapPost("/sync/now", (CalendarSyncWorker worker) =>
         {
             worker.Wake();
             return Results.Accepted();
+        });
+
+        // The newest log lines, already scrubbed of credentials by LogBuffer.
+        // Admin-only, like everything under this group.
+        admin.MapGet("/logs", (
+            Zuil.Host.Diagnostics.LogBuffer logs,
+            long? after,
+            string? level) =>
+        {
+            var minimum = Enum.TryParse<LogLevel>(level, ignoreCase: true, out var parsed)
+                ? parsed
+                : LogLevel.Information;
+
+            return Results.Ok(new AdminLogsResponse(
+                logs.Since(after ?? 0, minimum),
+                Zuil.Host.Diagnostics.LogBuffer.Capacity));
         });
 
         admin.MapGet("/diagnostics", async (
@@ -768,6 +807,10 @@ public sealed record AdminErrorResponse(string Error);
 
 public sealed record AdminFieldError(string Field, string Message);
 
+public sealed record AdminLogsResponse(
+    IReadOnlyList<Zuil.Host.Diagnostics.LogEntry> Entries,
+    int Capacity);
+
 public sealed record AdminValidationResponse(IReadOnlyList<AdminFieldError> Errors);
 
 public sealed record AdminTestResponse(bool Ok, string Message);
@@ -777,6 +820,14 @@ public sealed record AdminTestResponse(bool Ok, string Message);
 // ---------------------------------------------------------------------------
 
 /// <summary>What to do with the client secret on this save.</summary>
+/// <remarks>
+/// The admin panel sends this by name ("Keep", "Set", "Clear"). Without the
+/// string converter System.Text.Json only accepts the number, so every save
+/// from the Outlook page failed model binding with an empty 400 and the secret
+/// was never stored. Numbers are still accepted.
+/// </remarks>
+[System.Text.Json.Serialization.JsonConverter(
+    typeof(System.Text.Json.Serialization.JsonStringEnumConverter<SecretAction>))]
 public enum SecretAction
 {
     /// <summary>Leave the stored secret alone. The default, and what the UI sends

@@ -19,6 +19,17 @@ public static class AdminBootstrap
         {
             if (existing.IsDefault)
             {
+                // Installs from before the PIN login still carry the old default
+                // password, which cannot be typed on a numeric keypad. Still the
+                // default either way, so re-seed it as the default PIN.
+                if (!PasswordHasher.Verify(AdminCredential.DefaultPassword, existing.PasswordHash))
+                {
+                    await store.SetAdminCredentialAsync(
+                        existing with { PasswordHash = PasswordHasher.Hash(AdminCredential.DefaultPassword) },
+                        ct);
+                    logger.LogInformation("Reset the default admin password to the default PIN");
+                }
+
                 WarnAboutDefault(logger, existing.Username);
             }
 
@@ -45,7 +56,7 @@ public static class AdminBootstrap
     /// </summary>
     private static void WarnAboutDefault(ILogger logger, string username) =>
         logger.LogWarning(
-            "The admin account ({Username}) still has the default password. Anyone who knows "
+            "The admin account ({Username}) still has the default PIN (1234). Anyone who knows "
             + "this project can open Instellingen from the kiosk itself. Change it under "
             + "Instellingen → Account.",
             username);

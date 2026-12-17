@@ -69,11 +69,44 @@ corrupted signal id would send a visitor to the wrong room.
 | `0x02` | `SHOW_DIRECTION` | `[signalId]` | `ACK [signalId]` |
 | `0x03` | `CLEAR` | — | `ACK` |
 | `0x04` | `READ_EVENT` | — | an event frame, or `NO_EVENT` |
+| `0x05` | `SET_POSITION` | `[position 0..100]` | `ACK [position]` |
+| `0x06` | `SET_TRAVEL_TIMES` | `[upSeconds][downSeconds]` (5..250 each) | `ACK [up][down]` |
 
 `signalId` comes from the room list under **Instellingen → Zalen**; `0` means
 "no indicator". The firmware does not know about rooms at all — only ids — so
 re-mapping a room to a different indicator is a setting on the host, not a
 reflash.
+
+### `SET_POSITION` (piston)
+
+The host sends this from the slider on the greeting screen, up to ~8 times a
+second while someone drags. `position` is a percentage: `0` = fully down,
+`100` = fully up. The firmware clamps it and answers `ACK [position]` straight
+away; the piston then moves in the background.
+
+How the firmware drives it (`firmware/esp32/src/main.cpp`):
+
+- Two relays on the board: K1 (GPIO 25, LOW = power on) and K3 (GPIO 32,
+  HIGH = up). Switching is always power off, 500 ms, direction, 500 ms, power
+  on, so the direction relay never switches under load.
+- There is no position sensor. The position is estimated from run time: a full
+  stroke takes about 80 s up and 30 s down by default. `SET_TRAVEL_TIMES`
+  (Instellingen → Apparaat & i2c → Looptijd zuiger) changes that; the ESP32
+  keeps it in flash.
+- Every stop stores the estimate in flash, and a "moving" flag is stored while
+  the motor runs. At power-on a clean last stop is trusted and the piston does
+  not move. Only after a power cut mid-run (or on first boot) does it home: one
+  full down stroke plus 2 s, called 0 %.
+- A run to 0 % or 100 % keeps the motor on 2 s past the estimate, into the
+  cylinder's built-in end stop, and then snaps the estimate to the exact end.
+  That clears any drift from runs to positions in between.
+- Reversing while someone drags stops first and waits for the relay sequence.
+  Differences under 1 % are ignored, so the relays do not chatter.
+- Signal lamp (active LOW): yellow GPIO 16 blinks going up, red GPIO 17 blinks
+  going down; green GPIO 4 lights for 2 s at start-up.
+
+GPIO 4 is the green lamp on this board, so the attention line is not used: set
+the attention pin to -1 under **Instellingen → Apparaat & i2c**.
 
 ## Responses (device → host)
 

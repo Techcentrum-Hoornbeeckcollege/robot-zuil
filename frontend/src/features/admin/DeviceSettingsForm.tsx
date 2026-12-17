@@ -9,6 +9,8 @@ import type {
 } from '../../api/types';
 import { DeviceCommandPanel } from './DeviceCommandPanel';
 import { errorFor, Field, NumberField, SaveActions } from './fields';
+import { useUnsaved } from './unsaved';
+import { describeRequestFailure } from './saveFailure';
 
 interface Props {
   settings: AdminDeviceSettings;
@@ -45,6 +47,7 @@ export function DeviceSettingsForm({
     draft.responseDelayMs !== settings.responseDelayMs ||
     draft.maxRetries !== settings.maxRetries ||
     draft.maxCommandsPerSecond !== settings.maxCommandsPerSecond;
+  useUnsaved('device', dirty);
 
   function set<K extends keyof AdminDeviceSettings>(key: K, value: AdminDeviceSettings[K]) {
     setDraft((previous) => ({ ...previous, [key]: value }));
@@ -53,8 +56,11 @@ export function DeviceSettingsForm({
   async function testIndicator(signalId: number) {
     try {
       setTest(await api.adminTestDevice(signalId));
-    } catch {
-      setTest({ ok: false, message: 'De indicator kon niet worden aangestuurd.' });
+    } catch (caught) {
+      setTest({
+        ok: false,
+        message: `De indicator kon niet worden aangestuurd: ${describeRequestFailure(caught)}`,
+      });
     }
   }
 

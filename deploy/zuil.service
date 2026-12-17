@@ -1,9 +1,9 @@
 [Unit]
 Description=Robot Zuil wayfinding kiosk backend
-# The app tolerates starting with no network (it serves its cache and retries),
-# but waiting avoids a guaranteed first-sync failure in the log.
-After=network-online.target
-Wants=network-online.target
+# Not after network-online.target: waiting for it cost ~16 s of black screen
+# at every boot. The app starts fine without network (it serves its cache and
+# the sync retries), so at worst the first sync attempt fails in the log.
+After=network.target
 
 [Service]
 # Type=exec, not notify: notify would require the app to signal readiness via

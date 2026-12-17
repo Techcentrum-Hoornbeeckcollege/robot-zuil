@@ -1,157 +1,211 @@
 # robot-zuil
 
-A wayfinding kiosk for a building lobby. A visitor enters their name on a
-touchscreen; the kiosk looks them up across six Outlook room calendars, tells
-them which room their meeting is in and how to walk there, and an ESP32 lights
-the matching indicator on the column.
+Een wayfinding-kiosk voor het Techcentrum Amersfoort, gebouwd rond een zuil in de hal.
 
-It also shows what is on: **Straks**, every upcoming meeting across the building
-in order, and **Alle agenda's**, one column per room. Meeting subjects are hidden
-by default and the server is what hides them — see [docs/privacy.md](docs/privacy.md).
+Het beginscherm toont een grote klok, een welkom en de vergaderingen van vandaag uit zes Outlook-zaalagenda's. Een bezoeker tikt op zijn vergadering en ziet in welke zaal die is en hoe hij erheen loopt. Tegelijk laat een ESP32 de bijbehorende indicator op de zuil oplichten.
 
-Everything configurable is configured **from the touchscreen** — tap
-**Instellingen**, log in, and set Outlook credentials, rooms and walking
-directions, sync timing, device parameters, privacy, display, the listening
-port and the admin account itself. See [docs/admin.md](docs/admin.md).
+Aan de rechterrand van elk bezoekersscherm zit een smalle **Hoogte**-schuif. Daarmee beweegt de zuiger (piston) in de zuil, van 0 tot 100 %.
 
-Ships as **one self-contained binary** — frontend, backend and hardware driver
-in a single file, with **no configuration files at all**. It keeps its state in
-one directory and is set up entirely from its own screen.
+Alles op het scherm is in het Nederlands. Onderwerpen van vergaderingen zijn standaard verborgen en de server verbergt ze zelf, zie [docs/privacy.md](docs/privacy.md).
 
-## Stack
+## Over dit project en Claude
 
-| Piece | Choice |
-|---|---|
-| Backend | ASP.NET Core 9, minimal APIs, single-file self-contained publish |
-| Frontend | Vite + React + TypeScript, embedded in the binary as resources |
-| Outlook | MSAL for app-only tokens + Graph `/calendarView` over `HttpClient` |
-| Cache | SQLite (`Microsoft.Data.Sqlite`), WAL mode |
-| Settings | SQLite, edited from the GUI; the Graph secret and admin password hashed/encrypted |
-| Hardware | `System.Device.Gpio` → i2c to an ESP32 at 100 kHz |
-| Kiosk | systemd + Chromium `--kiosk` on the Pi |
+Een deel van dit project is gemaakt met hulp van Claude (AI), waaronder stukken code, de tests en deze documentatie. Voor het functioneren van de zuil maakt dat niet veel uit. Deze README en de bestanden in `docs/` zijn wel bedoeld om bij latere deploys opnieuw te gebruiken, zodat uitrollen en bijwerken makkelijk blijft. Houd ze dus bij als er iets verandert.
 
-## Layout
+## Hoe het werkt
 
 ```
-build/          build.sh (single binary) and dev.sh (laptop dev loop)
-deploy/         systemd units for the Pi
-scripts/        installzuil.sh (install or update) and runzuil.sh (manual run)
-docs/           architecture, Outlook setup, wiring, deployment, privacy, admin runbook
-firmware/esp32/ PlatformIO i2c-slave firmware
-frontend/       React SPA: shell + features/{search,agenda,admin,settings}
-schema/         the Pi ↔ ESP32 protocol contract, shared by C# and C++
-src/Zuil.Core/      models + interfaces, zero I/O
-src/Zuil.Graph/     ICalendarSource over Microsoft Graph (+ a fake)
-src/Zuil.Storage/   IMeetingStore over SQLite
-src/Zuil.Device/    IDeviceBridge over i2c (+ a fake)
-src/Zuil.Host/      the executable
+ Chromium --kiosk  ──HTTP/WS──▶  zuil  (één zelfstandig bestand op de Raspberry Pi)
+                                  │
+                                  ├─ React-frontend, ingebouwd in het bestand
+                                  ├─ SQLite: agenda-cache, instellingen, zalen
+                                  ├─ Microsoft Graph ──▶ 6 zaalpostvakken (Outlook)
+                                  └─ i2c (100 kHz) ──▶ ESP32 ──▶ indicators en zuiger
+```
+
+- **Eén bestand.** Frontend, backend en hardwaredriver zitten in één zelfstandig programma. Er zijn geen configuratiebestanden en geen omgevingsvariabelen.
+- **Instellen op het scherm.** Outlook-gegevens, zalen, wegbeschrijvingen, synchronisatie, i2c, privacy, poort en pincode stel je in op het touchscreen zelf.
+- **Status** staat in `/var/lib/zuil/`: de database en `secret.key`. De sleutel ontsleutelt het Outlook-geheim en de wachtwoordhash.
+- **ESP32.** De Pi stuurt commando's over i2c (adres `0x42`). De ESP32 laat de indicator oplichten en bestuurt via twee relais de zuiger. De zuiger heeft geen positiesensor, dus de positie wordt geschat uit de looptijd. Het protocol staat in [schema/device-protocol.md](schema/device-protocol.md).
+- **Kiosk.** Op de Pi draaien twee systemd-diensten: `zuil` (de server) en `zuil-kiosk` (Chromium in kioskmodus, via Weston).
+
+### Techniek
+
+| Onderdeel | Keuze |
+|---|---|
+| Backend | ASP.NET Core 9, minimal APIs, single-file self-contained publish |
+| Frontend | Vite + React + TypeScript, als resource in het programma ingebouwd |
+| Outlook | MSAL (app-only token) en Graph `/calendarView` |
+| Opslag | SQLite (`Microsoft.Data.Sqlite`), WAL-modus |
+| Hardware | `System.Device.Gpio`, i2c naar een ESP32 op 100 kHz |
+| Firmware | ESP32 (Arduino-framework) met PlatformIO |
+| Kiosk | systemd + Weston + Chromium `--kiosk` |
+
+### Mappen
+
+```
+build/          build.sh (één bestand bouwen) en dev.sh (ontwikkelen op een laptop)
+deploy/         systemd-units en kiosk-scripts voor de Pi
+scripts/        installzuil.sh (installeren/bijwerken), updatezuil.sh, runzuil.sh
+docs/           architectuur, Outlook, bekabeling, deployment, privacy, beheer
+firmware/esp32/ PlatformIO-firmware (i2c-slave)
+frontend/       React-app
+schema/         het protocol tussen Pi en ESP32
+src/Zuil.Core/      modellen en interfaces, zonder I/O
+src/Zuil.Graph/     agenda via Microsoft Graph (en een nepversie)
+src/Zuil.Storage/   opslag in SQLite
+src/Zuil.Device/    i2c naar de ESP32 (en een nepversie)
+src/Zuil.Host/      het programma zelf
 tests/
 ```
 
-## Develop
+## Wat je nodig hebt
 
-No Entra tenant, no Pi and no ESP32 needed:
+**Hardware**
+- Raspberry Pi met Ubuntu of Raspberry Pi OS (arm64) en internet
+- Voeding Pi: een **18 W USB-C-lader (5 V)**
+- Touchscreen met een eigen voeding van **19 V**
+- Beeld: een **display-naar-HDMI-kabel** van het scherm naar de Pi
+- Touch: een **USB-naar-USB-C-kabel** van het scherm naar de Pi (USB-C aan de kant van het scherm)
+- ESP32 (`esp32dev`) met relaisbord en zuiger
+- Vier draden tussen Pi en ESP32: SDA, SCL en GND, en eventueel de attention-lijn
+
+**Accounts en toegang**
+- Een Microsoft Entra-omgeving (beheerder) en een Exchange-beheerder voor de zes zaalpostvakken
+
+**Voor ontwikkelen en bouwen** (niet voor alleen installeren)
+- .NET 9 SDK
+- Node.js met npm
+- PlatformIO (`pio`) voor de ESP32-firmware
+
+## Installatie, stap voor stap
+
+### 1. ESP32 flashen
+
+Doe dit op een laptop, met de ESP32 via USB.
 
 ```bash
-./build/dev.sh
+cd firmware/esp32
+pio run -t upload        # bouwen en flashen
+pio device monitor       # seriële log, 115200 baud
 ```
 
-Backend with fakes on `:5000`, Vite with HMR on `:5173`. Open
-<http://localhost:5173>.
+Je ziet `zuil firmware ready at 0x42` als het gelukt is. Zie [docs/wiring.md](docs/wiring.md).
 
-## How to Run & Install
+### 2. Bekabeling Pi en ESP32
 
-On your Raspberry Pi target device:
+Beide werken op 3,3 V, dus je hebt geen level shifter nodig. Een gedeelde massa is verplicht: een ontbrekende GND is de meest voorkomende reden dat i2c "soms werkt".
 
-### 1. Download and extract the latest release
+| Signaal | Pi (BCM / pin) | ESP32 | Opmerking |
+|---|---|---|---|
+| SDA | GPIO 2 / pin 3 | GPIO 21 | De Pi heeft pull-ups, voeg er geen toe |
+| SCL | GPIO 3 / pin 5 | GPIO 22 | |
+| GND | pin 6 | GND | **Verplicht** |
+
+- Houd SDA en SCL kort, onder ongeveer 20 cm.
+- Laat de bus op 100 kHz staan.
+- Voed de ESP32 maar uit één bron.
+- Op het huidige bord is GPIO 4 de groene lamp, dus de attention-lijn wordt niet gebruikt. Zet de attention-pin op `-1` onder **Instellingen → Apparaat & i2c**.
+
+### 3. Outlook inrichten
+
+Volg [docs/outlook-setup.md](docs/outlook-setup.md):
+
+1. Registreer een app in Entra (`robot-zuil-kiosk`, single tenant).
+2. Geef de applicatie-permissie `Calendars.Read` en verleen beheerderstoestemming.
+3. **Beperk de app tot de zes postvakken** met een `ApplicationAccessPolicy`. Sla dit niet over, want anders kan het apparaat in de hal alle agenda's van de organisatie lezen.
+4. Maak een client secret aan (of gebruik een certificaat).
+
+### 4. Installeren op de Pi
 
 ```bash
 mkdir -p /tmp/zuil-setup && cd /tmp/zuil-setup
-
-# Download latest release asset
 curl -sL https://github.com/Techcentrum-Hoornbeeckcollege/robot-zuil/releases/latest/download/zuil-linux-arm64.zip -o zuil-linux-arm64.zip
-
-# Unzip package
 unzip -o zuil-linux-arm64.zip
-```
-
-### 2. Run the installer / updater
-
-Run the unified idempotent installer/updater as root, pointing to the extracted `linux-arm64` directory:
-
-```bash
 sudo ./scripts/installzuil.sh ./linux-arm64
 ```
 
-This installer automatically:
-- Creates the dedicated `zuil` system user and grants hardware group permissions (`i2c`, `gpio`, `video`).
-- Enables the I²C bus in `/boot/firmware/config.txt`.
-- Stages the build into an immutable release directory (`/opt/zuil/releases/<timestamp>/`) and atomically updates the active symlink (`/opt/zuil/current`).
-- Registers and enables the systemd services (`zuil.service` and `zuil-kiosk.service`).
-- Registers a daily automatic updater, scheduled around 17:00 local time.
+De installer is herhaalbaar en doet dit:
+- maakt de gebruiker `zuil` aan en geeft toegang tot `i2c`, `gpio` en `video`
+- zet de i2c-bus aan in `/boot/firmware/config.txt`
+- plaatst de build in `/opt/zuil/releases/<tijdstip>/` en verwijst `/opt/zuil/current` ernaartoe
+- registreert de diensten `zuil` en `zuil-kiosk`
+- plant een dagelijkse automatische update, rond 17:00
 
-There is nothing to configure first — no config file, no environment file. The
-kiosk boots unconfigured, keeps its state in `/var/lib/zuil/`, and is set up
-from its own screen.
+Herstart daarna de Pi (voor i2c) en start de diensten:
 
-To start or check the services manually:
 ```bash
 sudo systemctl start zuil zuil-kiosk
 sudo journalctl -u zuil -f
 ```
 
-The updater checks the latest stable GitHub release, verifies its SHA-256
-manifest, stages it as a new atomic release, checks `/api/health`, and rolls
-back to the previous release if startup fails. Run it immediately with:
+Controleer of de ESP32 antwoordt op `0x42`:
+
+```bash
+sudo apt install -y i2c-tools
+i2cdetect -y 1
+```
+
+Staat `0x42` er niet: controleer de GND, of de ESP32 draait en of SDA en SCL niet omgedraaid zijn. Op het scherm kun je ook **Instellingen → Apparaat & i2c → Zoeken** gebruiken. Dat scant de bus en meldt of je de SDA- en SCL-draden moet wisselen.
+
+### 5. Instellen op het touchscreen
+
+1. Tik rechtsboven op het tandwiel en toets pincode `1234` in.
+2. **Verander de pincode meteen** onder *Account & systeem*.
+3. Vul onder *Outlook* tenant-id, client-id en client secret in en kies *Opslaan en testen*.
+4. Voeg de zes zalen met hun wegbeschrijvingen toe.
+5. Controleer onder *Apparaat & i2c* de verbinding en stel zo nodig de looptijd van de zuiger in.
+
+Zie [docs/admin.md](docs/admin.md) voor alle tabbladen.
+
+### 6. Bijwerken
+
+De zuil werkt zichzelf dagelijks bij. Hij controleert de laatste stabiele GitHub-release, verifieert de SHA-256, zet de nieuwe versie klaar, controleert `/api/health` en draait bij een fout terug naar de vorige versie. Direct starten kan zo:
 
 ```bash
 sudo systemctl start zuil-update.service
 ```
 
-### 3. Set it up from the touchscreen
+## Ontwikkelen
 
-Tap **Instellingen**, log in with `admin` / `password`, change the credentials
-under **Account**, then fill in Outlook, the rooms and the rest. See
-[docs/admin.md](docs/admin.md) and [docs/outlook-setup.md](docs/outlook-setup.md).
+Zonder Entra, Pi of ESP32. Het gebruikt een nepagenda en een nepapparaat:
 
-## Build the deliverable
+```bash
+./build/dev.sh
+```
+
+De backend draait op `:5000` en Vite met hot reload op `:5173`. Open <http://localhost:5173>.
+
+### Bouwen
 
 ```bash
 ./build/build.sh linux-arm64     # Raspberry Pi
-./build/build.sh linux-x64       # x86_64 Ubuntu desktop
+./build/build.sh linux-x64       # x86_64 Ubuntu
 ```
 
-Produces `artifacts/<rid>/zuil` — one file, nothing beside it. See
-[docs/deploy.md](docs/deploy.md).
+Dit levert `artifacts/<rid>/zuil` op: één bestand. Zie [docs/deploy.md](docs/deploy.md).
 
-## Before this runs for real
+## Voordat je het echt gebruikt
 
-1. **Change the admin credentials.** They ship as `admin` / `password`, and the
-   Instellingen tab is visible to anyone — so until you change them, anyone who
-   has read this repository can reconfigure the kiosk from the lobby. Do it
-   under Instellingen → Account on first login.
-2. **[docs/outlook-setup.md](docs/outlook-setup.md)** — register the Entra app,
-   and *scope it to the six mailboxes with an `ApplicationAccessPolicy`*.
-   Without that step, the credential on a device in a public lobby can read every
-   calendar in the tenant. This matters more now that the credential is typed in
-   on a touchscreen rather than placed on the device by whoever set it up.
-3. **[docs/privacy.md](docs/privacy.md)** — read before widening anything the
-   kiosk shows. Several decisions (exact-match only, no autocomplete, subjects
-   hidden by default and nulled server-side) are there for GDPR reasons and are
-   expensive to retrofit. Turning subjects on for *Iedereen* is a decision for
-   whoever owns the building's privacy statement.
-4. **[docs/wiring.md](docs/wiring.md)** — share a ground, keep i2c short, leave
-   the bus at 100 kHz.
-5. Make sure NTP works on the Pi. It has no RTC, and a wayfinding kiosk with a
-   wrong clock confidently sends people to the wrong room.
-6. **Back up `/var/lib/zuil/` — the database and `secret.key` together.** The
-   database holds every setting, the admin password hash and the encrypted
-   Outlook credential; the key file is what decrypts it. Either one alone
-   recovers nothing.
+1. **Verander de pincode.** Standaard is die `1234` en de instellingenknop is voor iedereen zichtbaar.
+2. **Beperk de Outlook-app** tot de zes postvakken (stap 3 hierboven).
+3. **Lees [docs/privacy.md](docs/privacy.md)** voordat je iets uitbreidt wat de zuil toont. Onderwerpen zijn standaard verborgen om AVG-redenen.
+4. **Zorg voor NTP** op de Pi. Hij heeft geen RTC, en met een verkeerde klok stuurt de zuil mensen naar de verkeerde zaal.
+5. **Maak een back-up van `/var/lib/zuil/`**, de database en `secret.key` samen. Los van elkaar herstellen ze niets.
+6. **Wachtwoord kwijt?** Stop de dienst, verwijder `/var/lib/zuil/zuil-cache.db` en start opnieuw. De zuil begint dan weer met pincode `1234`, maar alle instellingen en het Outlook-geheim zijn dan weg.
 
-## Known open decision
+## Nog open
 
-What the ESP32 physically drives is not settled, so `SHOW_DIRECTION` currently
-carries a single `signalId` and the firmware blinks the onboard LED. An LED
-strip, a bank of lit signs and a moving arrow each want a different payload —
-see the end of [schema/device-protocol.md](schema/device-protocol.md).
+Wat de ESP32 uiteindelijk fysiek aanstuurt is nog niet bepaald. `SHOW_DIRECTION` bevat nu één `signalId` en de firmware laat de onboard-LED knipperen. Een ledstrip, verlichte bordjes en een bewegende pijl vragen elk een andere inhoud. Zie het einde van [schema/device-protocol.md](schema/device-protocol.md).
+
+## Meer documentatie
+
+| Document | Inhoud |
+|---|---|
+| [docs/architecture.md](docs/architecture.md) | Opbouw en ontwerpkeuzes |
+| [docs/admin.md](docs/admin.md) | Beheer op het touchscreen |
+| [docs/outlook-setup.md](docs/outlook-setup.md) | Entra-app en rechten |
+| [docs/wiring.md](docs/wiring.md) | Bekabeling en i2c |
+| [docs/deploy.md](docs/deploy.md) | Bouwen en uitrollen |
+| [docs/privacy.md](docs/privacy.md) | Privacykeuzes |
+| [schema/device-protocol.md](schema/device-protocol.md) | Protocol Pi ↔ ESP32 |
